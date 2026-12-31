@@ -17,7 +17,7 @@ class DoctrineDiscoveredApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2E4057),
+          seedColor: const Color.fromARGB(255, 87, 46, 46),
         ),
         inputDecorationTheme: const InputDecorationTheme(
           border: OutlineInputBorder(),
