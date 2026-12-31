@@ -24,9 +24,11 @@ class AddChurchScreen extends StatefulWidget {
 class _AddChurchScreenState extends State<AddChurchScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _cityController = TextEditingController();
   final _denominationController = TextEditingController();
   final _addressController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _stateController = TextEditingController();
+  final _zipController = TextEditingController();
   final _phoneController = TextEditingController();
   final _websiteController = TextEditingController();
   final _googleBusinessController = TextEditingController();
@@ -45,9 +47,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     if (existing != null) {
       final details = existing.churchDetails;
       _nameController.text = existing.name;
-      _cityController.text = details?.city ?? '';
       _denominationController.text = details?.denomination ?? '';
       _addressController.text = details?.address ?? '';
+      _cityController.text = details?.city ?? '';
+      _stateController.text = details?.state ?? '';
+      _zipController.text = details?.zipCode ?? '';
       _phoneController.text = details?.phone ?? '';
       _websiteController.text = details?.websiteUrl ?? '';
       _googleBusinessController.text = details?.googleBusinessUrl ?? '';
@@ -61,9 +65,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     _nameController
       ..removeListener(_checkForSimilarChurches)
       ..dispose();
-    _cityController.dispose();
     _denominationController.dispose();
     _addressController.dispose();
+    _cityController.dispose();
+    _stateController.dispose();
+    _zipController.dispose();
     _phoneController.dispose();
     _websiteController.dispose();
     _googleBusinessController.dispose();
@@ -121,9 +127,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
         saved = await widget.repository.updateChurch(
           churchId: widget.initialChurch!.id,
           name: _nameController.text.trim(),
-          city: _cityController.text.trim(),
-          denomination: _denominationController.text.trim(),
           address: _addressController.text.trim(),
+          city: _cityController.text.trim(),
+          state: _stateController.text.trim(),
+          zipCode: _zipController.text.trim(),
+          denomination: _denominationController.text.trim(),
           phone: _phoneController.text.trim(),
           websiteUrl: _normalizeUrl(_websiteController.text),
           googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
@@ -132,9 +140,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
       } else {
         saved = await widget.repository.createChurch(
           name: _nameController.text.trim(),
-          city: _cityController.text.trim(),
-          denomination: _denominationController.text.trim(),
           address: _addressController.text.trim(),
+          city: _cityController.text.trim(),
+          state: _stateController.text.trim(),
+          zipCode: _zipController.text.trim(),
+          denomination: _denominationController.text.trim(),
           phone: _phoneController.text.trim(),
           websiteUrl: _normalizeUrl(_websiteController.text),
           googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
@@ -201,8 +211,8 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     const SizedBox(height: 6),
                     Text(
                       _isEditing
-                          ? 'Only Church Name and City are required—fill in as many optional details as you have.'
-                          : 'Only Church Name and City are required. New churches start as Unverified and become Community Verified once 3+ members affiliate.',
+                          ? 'Only Church Name, City, and State are required—fill in as many optional details as you have.'
+                          : 'Only Church Name, City, and State are required. New churches start as Unverified and become Community Verified once 3+ members affiliate.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -256,22 +266,6 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     ],
                     const SizedBox(height: 16),
                     TextFormField(
-                      controller: _cityController,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'City *',
-                        hintText: 'e.g. Austin, TX',
-                        prefixIcon: Icon(Icons.location_city_outlined),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter the city.';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
                       controller: _denominationController,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
@@ -282,15 +276,67 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                    // Location fields strictly in order: Address -> City -> State -> ZIP
                     TextFormField(
                       controller: _addressController,
                       textInputAction: TextInputAction.next,
                       keyboardType: TextInputType.streetAddress,
                       decoration: const InputDecoration(
                         labelText: 'Street Address (optional)',
-                        hintText: 'e.g. 123 Main St, Austin, TX 78701',
+                        hintText: 'e.g. 123 Main St',
                         prefixIcon: Icon(Icons.location_on_outlined),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _cityController,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'City *',
+                        hintText: 'e.g. Austin',
+                        prefixIcon: Icon(Icons.location_city_outlined),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter the city.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _stateController,
+                            textInputAction: TextInputAction.next,
+                            textCapitalization: TextCapitalization.characters,
+                            decoration: const InputDecoration(
+                              labelText: 'State *',
+                              hintText: 'e.g. TX',
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter the state.';
+                              }
+                              return null;
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _zipController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'ZIP Code (optional)',
+                              hintText: 'e.g. 78701',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

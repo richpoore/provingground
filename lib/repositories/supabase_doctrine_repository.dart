@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/match_profile.dart';
@@ -14,6 +15,17 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
 
   @override
   AuthUserSession? get currentSession => _currentSession;
+
+  @override
+  Stream<AuthUserSession?> get authStateChanges =>
+      _client.auth.onAuthStateChange.asyncMap((state) async {
+        final user = state.session?.user;
+        if (user == null) {
+          _currentSession = null;
+          return null;
+        }
+        return _loadSessionForUser(user);
+      });
 
   Future<AuthUserSession> _loadSessionForUser(User user) async {
     final profileRow = await _client
@@ -75,6 +87,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final response = await _client.auth.signUp(
       email: email.trim(),
       password: password,
+      emailRedirectTo: kIsWeb ? Uri.base.origin : null,
       data: {'username': trimmedUsername},
     );
 
@@ -102,7 +115,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final results = await Future.wait<dynamic>([
       _client
           .from('profiles')
-          .select('id, username, subtitle, bio, affiliated_church_id, is_discoverable')
+          .select(
+            'id, username, display_name, city, state, denomination_background, '
+            'looking_for, phone, show_phone_publicly, social_links, '
+            'show_social_links_publicly, subtitle, bio, affiliated_church_id, '
+            'is_discoverable',
+          )
           .eq('id', session.userId)
           .single(),
       _client
@@ -122,10 +140,29 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       email: session.email,
     );
 
+    final rawLinks =
+        profileRow['social_links'] as Map<String, dynamic>? ?? const {};
+    final socialLinks = <String, String>{
+      for (final entry in rawLinks.entries)
+        if (entry.value is String && (entry.value as String).trim().isNotEmpty)
+          entry.key: (entry.value as String).trim(),
+    };
+
     return UserProfile(
       id: profileRow['id'] as String,
       username: username,
       email: session.email,
+      displayName: profileRow['display_name'] as String? ?? '',
+      city: profileRow['city'] as String? ?? '',
+      state: profileRow['state'] as String? ?? '',
+      denominationBackground:
+          profileRow['denomination_background'] as String? ?? '',
+      lookingFor: profileRow['looking_for'] as String? ?? '',
+      phone: profileRow['phone'] as String? ?? '',
+      showPhonePublicly: profileRow['show_phone_publicly'] as bool? ?? false,
+      socialLinks: socialLinks,
+      showSocialLinksPublicly:
+          profileRow['show_social_links_publicly'] as bool? ?? false,
       subtitle: profileRow['subtitle'] as String? ?? '',
       bio: profileRow['bio'] as String? ?? '',
       isDiscoverable: profileRow['is_discoverable'] as bool? ?? true,
@@ -137,6 +174,15 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   @override
   Future<UserProfile> updateCurrentProfile({
     required String username,
+    String displayName = '',
+    String city = '',
+    String state = '',
+    String denominationBackground = '',
+    String lookingFor = '',
+    String phone = '',
+    bool showPhonePublicly = false,
+    Map<String, String> socialLinks = const {},
+    bool showSocialLinksPublicly = false,
     required String subtitle,
     required String bio,
     required bool isDiscoverable,
@@ -147,11 +193,39 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       throw StateError('Not signed in.');
     }
 
+    final trimmedCity = city.trim();
+    final trimmedState = state.trim();
+    final trimmedDenom = denominationBackground.trim();
+    final trimmedSubtitle = subtitle.trim();
+    final location = trimmedCity.isNotEmpty && trimmedState.isNotEmpty
+        ? '$trimmedCity, $trimmedState'
+        : (trimmedCity.isNotEmpty ? trimmedCity : trimmedState);
+    final computedSubtitle = trimmedSubtitle.isNotEmpty
+        ? trimmedSubtitle
+        : [
+            if (location.isNotEmpty) location,
+            if (trimmedDenom.isNotEmpty) trimmedDenom,
+          ].join(' · ');
+
+    final cleanedLinks = <String, String>{
+      for (final entry in socialLinks.entries)
+        if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+    };
+
     await _client
         .from('profiles')
         .update({
           'username': username.trim(),
-          'subtitle': subtitle.trim(),
+          'display_name': displayName.trim(),
+          'city': trimmedCity,
+          'state': trimmedState,
+          'denomination_background': trimmedDenom,
+          'looking_for': lookingFor.trim(),
+          'phone': phone.trim(),
+          'show_phone_publicly': showPhonePublicly,
+          'social_links': cleanedLinks,
+          'show_social_links_publicly': showSocialLinksPublicly,
+          'subtitle': computedSubtitle,
           'bio': bio.trim(),
           'is_discoverable': isDiscoverable,
           'affiliated_church_id': affiliatedChurchId,
@@ -419,9 +493,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       createdBy: row['created_by'] as String?,
       claimedBy: row['claimed_by'] as String?,
       churchDetails: ChurchDetails(
-        city: row['city'] as String? ?? '',
-        denomination: row['denomination'] as String? ?? '',
         address: row['address'] as String? ?? '',
+        city: row['city'] as String? ?? '',
+        state: row['state'] as String? ?? '',
+        zipCode: row['zip_code'] as String? ?? '',
+        denomination: row['denomination'] as String? ?? '',
         phone: row['phone'] as String? ?? '',
         websiteUrl: row['website_url'] as String? ?? '',
         googleBusinessUrl: row['google_business_url'] as String? ?? '',
@@ -432,17 +508,21 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   }
 
   static const String _churchSelectColumns =
-      'id, name, city, subtitle, bio, denomination, address, phone, '
-      'website_url, google_business_url, verification_status, '
+      'id, name, address, city, state, zip_code, subtitle, bio, denomination, '
+      'phone, website_url, google_business_url, verification_status, '
       'affiliated_member_count, created_by, claimed_by, '
       'church_answers(source_type, question_id, option_index, answer_count)';
 
   String _buildChurchSubtitle({
     required String city,
+    required String state,
     required String denomination,
   }) {
+    final location = city.isNotEmpty && state.isNotEmpty
+        ? '$city, $state'
+        : (city.isNotEmpty ? city : state);
     final parts = <String>[
-      if (city.isNotEmpty) city,
+      if (location.isNotEmpty) location,
       if (denomination.isNotEmpty) denomination,
     ];
     return parts.join(' · ');
@@ -463,9 +543,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',
@@ -479,9 +561,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
 
     final trimmedName = name.trim();
     final trimmedCity = city.trim();
+    final trimmedState = state.trim();
     final trimmedDenomination = denomination.trim();
     final computedSubtitle = _buildChurchSubtitle(
       city: trimmedCity,
+      state: trimmedState,
       denomination: trimmedDenomination,
     );
 
@@ -497,10 +581,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .insert({
           'slug': slug,
           'name': trimmedName,
+          'address': address.trim(),
           'city': trimmedCity,
+          'state': trimmedState,
+          'zip_code': zipCode.trim(),
           'subtitle': computedSubtitle,
           'denomination': trimmedDenomination,
-          'address': address.trim(),
           'phone': phone.trim(),
           'website_url': websiteUrl.trim(),
           'google_business_url': googleBusinessUrl.trim(),
@@ -538,9 +624,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   Future<MatchProfile> updateChurch({
     required String churchId,
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',
@@ -548,9 +636,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   }) async {
     final trimmedName = name.trim();
     final trimmedCity = city.trim();
+    final trimmedState = state.trim();
     final trimmedDenomination = denomination.trim();
     final computedSubtitle = _buildChurchSubtitle(
       city: trimmedCity,
+      state: trimmedState,
       denomination: trimmedDenomination,
     );
 
@@ -558,10 +648,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .from('churches')
         .update({
           'name': trimmedName,
+          'address': address.trim(),
           'city': trimmedCity,
+          'state': trimmedState,
+          'zip_code': zipCode.trim(),
           'subtitle': computedSubtitle,
           'denomination': trimmedDenomination,
-          'address': address.trim(),
           'phone': phone.trim(),
           'website_url': websiteUrl.trim(),
           'google_business_url': googleBusinessUrl.trim(),
@@ -594,13 +686,45 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
             entry.key: (entry.value as num).toInt(),
         };
 
+        final rawLinks =
+            row['social_links'] as Map<String, dynamic>? ?? const {};
+        final publicSocialLinks = <String, String>{
+          for (final entry in rawLinks.entries)
+            if (entry.value is String &&
+                (entry.value as String).trim().isNotEmpty)
+              entry.key: (entry.value as String).trim(),
+        };
+
+        final personDetails = PersonDetails(
+          displayName: row['display_name'] as String? ?? '',
+          city: row['city'] as String? ?? '',
+          state: row['state'] as String? ?? '',
+          denominationBackground:
+              row['denomination_background'] as String? ?? '',
+          lookingFor: row['looking_for'] as String? ?? '',
+          phone: row['phone'] as String? ?? '',
+          socialLinks: publicSocialLinks,
+        );
+
+        final rawSubtitle = (row['subtitle'] as String?)?.trim() ?? '';
+        final fallbackSubtitle = [
+          if (personDetails.locationLabel.isNotEmpty)
+            personDetails.locationLabel,
+          if (personDetails.denominationBackground.isNotEmpty)
+            personDetails.denominationBackground,
+        ].join(' · ');
+
         people.add(
           MatchProfile.fromServerPerson(
             id: row['profile_id'] as String,
-            name: row['username'] as String,
-            subtitle: (row['subtitle'] as String?)?.isNotEmpty == true
-                ? row['subtitle'] as String
-                : 'Community Member',
+            name: personDetails.displayName.isNotEmpty
+                ? '${personDetails.displayName} (@${row['username']})'
+                : row['username'] as String,
+            subtitle: rawSubtitle.isNotEmpty
+                ? rawSubtitle
+                : (fallbackSubtitle.isNotEmpty
+                      ? fallbackSubtitle
+                      : 'Community Member'),
             bio: (row['bio'] as String?)?.isNotEmpty == true
                 ? row['bio'] as String
                 : 'Open to theological matching and conversation.',
@@ -608,6 +732,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
             youMatchThem: (row['you_match_them'] as num?)?.toDouble() ?? 0.0,
             rawYouMatchThem:
                 (row['raw_you_match_them'] as num?)?.toDouble() ?? 0.0,
+            personDetails: personDetails,
           ),
         );
       }

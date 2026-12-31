@@ -135,14 +135,6 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            if (details.city.isNotEmpty)
-              ListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.location_city_outlined),
-                title: const Text('City'),
-                subtitle: Text(details.city),
-              ),
             if (details.denomination.isNotEmpty)
               ListTile(
                 dense: true,
@@ -151,13 +143,13 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 title: const Text('Denomination / Tradition'),
                 subtitle: Text(details.denomination),
               ),
-            if (details.address.isNotEmpty)
+            if (details.formattedFullAddress.isNotEmpty)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.location_on_outlined),
                 title: const Text('Address'),
-                subtitle: Text(details.address),
+                subtitle: Text(details.formattedFullAddress),
               ),
             if (details.phone.isNotEmpty)
               ListTile(
@@ -205,6 +197,121 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         ),
       ),
     );
+  }
+
+  Widget _buildPersonDetailsCard(
+    BuildContext context,
+    PersonDetails details,
+  ) {
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Member Information',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (details.displayName.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.badge_outlined),
+                title: const Text('Name'),
+                subtitle: Text(details.displayName),
+              ),
+            if (details.locationLabel.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_city_outlined),
+                title: const Text('Location'),
+                subtitle: Text(details.locationLabel),
+              ),
+            if (details.denominationBackground.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.account_balance_outlined),
+                title: const Text('Theological Background'),
+                subtitle: Text(details.denominationBackground),
+              ),
+            if (details.lookingFor.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.forum_outlined),
+                title: const Text('Looking For'),
+                subtitle: Text(details.lookingFor),
+              ),
+            if (details.phone.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.phone_outlined),
+                title: const Text('Phone'),
+                subtitle: Text(details.phone),
+                trailing: const Icon(Icons.call_made, size: 18),
+                onTap: () {
+                  final digits = details.phone.replaceAll(
+                    RegExp(r'[^0-9+]'),
+                    '',
+                  );
+                  if (digits.isNotEmpty) {
+                    _openExternalLink('tel:$digits');
+                  }
+                },
+              ),
+            for (final entry in details.socialLinks.entries)
+              if (entry.value.trim().isNotEmpty)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(_socialIcon(entry.key)),
+                  title: Text(_socialLabel(entry.key)),
+                  subtitle: Text(
+                    entry.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.open_in_new, size: 18),
+                  onTap: () => _openExternalLink(entry.value),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _socialLabel(String key) {
+    return switch (key) {
+      'website' => 'Website / Blog',
+      'instagram' => 'Instagram',
+      'facebook' => 'Facebook',
+      'x' => 'X / Twitter',
+      _ => key,
+    };
+  }
+
+  IconData _socialIcon(String key) {
+    return switch (key) {
+      'website' => Icons.language_outlined,
+      'instagram' => Icons.camera_alt_outlined,
+      'facebook' => Icons.public,
+      'x' => Icons.alternate_email,
+      _ => Icons.link,
+    };
   }
 
   String _comparisonLabel(QuestionComparison comparison) {
@@ -507,6 +614,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       context,
                       profile.churchDetails ?? const ChurchDetails(),
                     ),
+                  ] else if (!isChurch &&
+                      (profile.personDetails?.hasAnyInfo ?? false)) ...[
+                    const SizedBox(height: 16),
+                    _buildPersonDetailsCard(context, profile.personDetails!),
                   ],
                   const SizedBox(height: 16),
                   ElevatedButton.icon(

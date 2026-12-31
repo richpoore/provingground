@@ -174,9 +174,10 @@ void main() {
       await tester.tap(find.text('Hannah M.'));
       await tester.pumpAndSettle();
 
-      // Verify both directional bars appear on the detail screen.
+      // Verify both directional bars and Member Information appear on the detail screen.
       expect(find.text('How well Hannah M. matches you'), findsOneWidget);
       expect(find.text('How well you match Hannah M.'), findsOneWidget);
+      expect(find.text('Member Information'), findsOneWidget);
 
       // Send match invitation and verify persistence after going back.
       final inviteFinder = find.text('Invite to Match & Chat');
@@ -297,26 +298,36 @@ void main() {
 
       expect(find.text('My Profile & Church'), findsOneWidget);
 
+      // Scroll down to Church Affiliation section (below optional contact/social fields).
       final addChurchBtn = find.text('Add a New Church');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -1200),
+      );
+      await tester.pumpAndSettle();
       await tester.ensureVisible(addChurchBtn);
       await tester.pumpAndSettle();
       await tester.tap(addChurchBtn);
       await tester.pumpAndSettle();
 
-      // Only Church Name and City are required — submit with just those two first.
+      // Only Church Name, City, and State are required — submit with just those three first.
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Church Name *'),
         'Trinity Bible Church',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'City *'),
-        'Austin, TX',
+        'Austin',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'State *'),
+        'TX',
       );
 
       final submitChurchBtn = find.text('Add Church');
       await tester.drag(
         find.byType(SingleChildScrollView).last,
-        const Offset(0, -500),
+        const Offset(0, -700),
       );
       await tester.pumpAndSettle();
       await tester.ensureVisible(submitChurchBtn);
@@ -348,7 +359,11 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Street Address (optional)'),
-        '123 Main St, Austin, TX 78701',
+        '123 Main St',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'ZIP Code (optional)'),
+        '78701',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Phone Number (optional)'),
@@ -369,7 +384,7 @@ void main() {
       final saveChangesBtn = find.text('Save Changes');
       await tester.drag(
         find.byType(SingleChildScrollView).last,
-        const Offset(0, -500),
+        const Offset(0, -700),
       );
       await tester.pumpAndSettle();
       await tester.ensureVisible(saveChangesBtn);
@@ -381,9 +396,11 @@ void main() {
       final edited = churches.firstWhere(
         (c) => c.name == 'Trinity Bible Church',
       );
-      expect(edited.churchDetails?.city, 'Austin, TX');
+      expect(edited.churchDetails?.address, '123 Main St');
+      expect(edited.churchDetails?.city, 'Austin');
+      expect(edited.churchDetails?.state, 'TX');
+      expect(edited.churchDetails?.zipCode, '78701');
       expect(edited.churchDetails?.denomination, 'Non-Denominational');
-      expect(edited.churchDetails?.address, '123 Main St, Austin, TX 78701');
       expect(edited.churchDetails?.phone, '(512) 555-0199');
       expect(edited.churchDetails?.websiteUrl, 'https://trinitybible.org');
       expect(
@@ -421,6 +438,11 @@ void main() {
     await tester.pumpAndSettle();
 
     final promoteBtn = find.text('Promote Veteran');
+    await tester.drag(
+      find.byType(SingleChildScrollView).last,
+      const Offset(0, -1400),
+    );
+    await tester.pumpAndSettle();
     await tester.ensureVisible(promoteBtn);
     await tester.pumpAndSettle();
     await tester.tap(promoteBtn);

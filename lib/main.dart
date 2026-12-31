@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -55,35 +57,62 @@ class _AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<_AuthGate> {
-  late final Future<AuthUserSession?> _sessionFuture;
+  AuthUserSession? _session;
+  bool _isRestoring = true;
+  StreamSubscription<AuthUserSession?>? _authSub;
 
   @override
   void initState() {
     super.initState();
-    _sessionFuture = widget.repository.restoreSession();
+    _initAuth();
+  }
+
+  Future<void> _initAuth() async {
+    _authSub = widget.repository.authStateChanges.listen((session) {
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _isRestoring = false;
+      });
+    });
+
+    try {
+      final restored = await widget.repository.restoreSession();
+      if (!mounted) return;
+      setState(() {
+        _session = restored;
+        _isRestoring = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isRestoring = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<AuthUserSession?>(
-      future: _sessionFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
-        }
+    if (_isRestoring) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
 
-        final session = snapshot.data;
-        if (session != null) {
-          return WelcomeScreen(
-            repository: widget.repository,
-            username: session.username,
-          );
-        }
+    final session = _session;
+    if (session != null) {
+      return WelcomeScreen(
+        repository: widget.repository,
+        username: session.username,
+      );
+    }
 
-        return LoginScreen(repository: widget.repository);
-      },
-    );
+    return LoginScreen(repository: widget.repository);
   }
 }

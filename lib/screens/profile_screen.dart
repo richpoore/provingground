@@ -20,6 +20,16 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
+  final _displayNameController = TextEditingController();
+  final _cityController = TextEditingController();
+  final _stateController = TextEditingController();
+  final _denominationController = TextEditingController();
+  final _lookingForController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _websiteController = TextEditingController();
+  final _instagramController = TextEditingController();
+  final _facebookController = TextEditingController();
+  final _xController = TextEditingController();
   final _subtitleController = TextEditingController();
   final _bioController = TextEditingController();
 
@@ -30,6 +40,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _veteranThreshold = 10;
 
   bool _isDiscoverable = true;
+  bool _showPhonePublicly = false;
+  bool _showSocialLinksPublicly = false;
   String? _selectedChurchId;
 
   bool _isLoading = true;
@@ -45,9 +57,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     _usernameController.dispose();
+    _displayNameController.dispose();
+    _cityController.dispose();
+    _stateController.dispose();
+    _denominationController.dispose();
+    _lookingForController.dispose();
+    _phoneController.dispose();
+    _websiteController.dispose();
+    _instagramController.dispose();
+    _facebookController.dispose();
+    _xController.dispose();
     _subtitleController.dispose();
     _bioController.dispose();
     super.dispose();
+  }
+
+  String _normalizeUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return 'https://$trimmed';
+  }
+
+  String? _validateOptionalUrl(String? value, String label) {
+    if (value == null || value.trim().isEmpty) return null;
+    final normalized = _normalizeUrl(value);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null ||
+        !uri.hasScheme ||
+        uri.host.isEmpty ||
+        !uri.host.contains('.')) {
+      return 'Please enter a valid $label (e.g. https://example.org).';
+    }
+    return null;
   }
 
   Future<void> _loadProfileData() async {
@@ -83,9 +127,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _managedUsers = managedUsers;
 
         _usernameController.text = profile.username;
+        _displayNameController.text = profile.displayName;
+        _cityController.text = profile.city;
+        _stateController.text = profile.state;
+        _denominationController.text = profile.denominationBackground;
+        _lookingForController.text = profile.lookingFor;
+        _phoneController.text = profile.phone;
+        _websiteController.text = profile.socialLinks['website'] ?? '';
+        _instagramController.text = profile.socialLinks['instagram'] ?? '';
+        _facebookController.text = profile.socialLinks['facebook'] ?? '';
+        _xController.text = profile.socialLinks['x'] ?? '';
         _subtitleController.text = profile.subtitle;
         _bioController.text = profile.bio;
         _isDiscoverable = profile.isDiscoverable;
+        _showPhonePublicly = profile.showPhonePublicly;
+        _showSocialLinksPublicly = profile.showSocialLinksPublicly;
         _selectedChurchId = profile.affiliatedChurchId;
         _isLoading = false;
       });
@@ -112,8 +168,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _isSaving = true);
 
     try {
+      final socialLinks = <String, String>{
+        if (_websiteController.text.trim().isNotEmpty)
+          'website': _normalizeUrl(_websiteController.text),
+        if (_instagramController.text.trim().isNotEmpty)
+          'instagram': _normalizeUrl(_instagramController.text),
+        if (_facebookController.text.trim().isNotEmpty)
+          'facebook': _normalizeUrl(_facebookController.text),
+        if (_xController.text.trim().isNotEmpty)
+          'x': _normalizeUrl(_xController.text),
+      };
+
       final updated = await widget.repository.updateCurrentProfile(
         username: _usernameController.text.trim(),
+        displayName: _displayNameController.text.trim(),
+        city: _cityController.text.trim(),
+        state: _stateController.text.trim(),
+        denominationBackground: _denominationController.text.trim(),
+        lookingFor: _lookingForController.text.trim(),
+        phone: _phoneController.text.trim(),
+        showPhonePublicly: _showPhonePublicly,
+        socialLinks: socialLinks,
+        showSocialLinksPublicly: _showSocialLinksPublicly,
         subtitle: _subtitleController.text.trim(),
         bio: _bioController.text.trim(),
         isDiscoverable: _isDiscoverable,
@@ -434,8 +510,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             controller: _usernameController,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              labelText: 'Username',
-                              prefixIcon: Icon(Icons.person_outline),
+                              labelText: 'Username *',
+                              prefixIcon: Icon(Icons.alternate_email),
                             ),
                             validator: (value) {
                               if (value == null || value.trim().length < 6) {
@@ -446,12 +522,79 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           const SizedBox(height: 16),
                           TextFormField(
+                            controller: _displayNameController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Display Name (optional)',
+                              hintText: 'e.g. Rich',
+                              prefixIcon: Icon(Icons.badge_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: TextFormField(
+                                  controller: _cityController,
+                                  textInputAction: TextInputAction.next,
+                                  decoration: const InputDecoration(
+                                    labelText: 'City (optional)',
+                                    hintText: 'e.g. San Antonio',
+                                    prefixIcon: Icon(
+                                      Icons.location_city_outlined,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _stateController,
+                                  textInputAction: TextInputAction.next,
+                                  textCapitalization:
+                                      TextCapitalization.characters,
+                                  decoration: const InputDecoration(
+                                    labelText: 'State (optional)',
+                                    hintText: 'e.g. TX',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _denominationController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Theological Background / Denomination (optional)',
+                              hintText:
+                                  'e.g. Reformed, Baptist, Exploring Anglican',
+                              prefixIcon: Icon(Icons.account_balance_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _lookingForController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Looking For (optional)',
+                              hintText:
+                                  'e.g. Local church, theological discussion, both',
+                              prefixIcon: Icon(Icons.forum_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
                             controller: _subtitleController,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              labelText: 'Location / Tagline',
-                              hintText: 'e.g. Austin, TX · Church history fan',
-                              prefixIcon: Icon(Icons.place_outlined),
+                              labelText: 'Short Tagline (optional)',
+                              hintText:
+                                  'Leave blank to auto-fill from City, State & Background',
+                              prefixIcon: Icon(Icons.short_text),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -460,7 +603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             maxLines: 3,
                             minLines: 2,
                             decoration: const InputDecoration(
-                              labelText: 'Bio',
+                              labelText: 'Bio (optional)',
                               hintText:
                                   'Share a bit about your faith journey or what you\'re looking for in a church.',
                             ),
@@ -479,6 +622,111 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             subtitle: const Text(
                               'Allow others to match with your profile and invite you to start a conversation.',
+                            ),
+                          ),
+                          const Divider(height: 32),
+                          Text(
+                            'Contact & Social Links (Optional)',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Phone and social links stay private by default—toggle visibility below if you want matched members to see them.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          TextFormField(
+                            controller: _phoneController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Phone Number (optional)',
+                              hintText: 'e.g. (512) 555-0142',
+                              prefixIcon: Icon(Icons.phone_outlined),
+                            ),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showPhonePublicly,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(() => _showPhonePublicly = value);
+                                  },
+                            title: const Text('Show phone number publicly'),
+                            subtitle: const Text(
+                              'When off, your phone number is hidden from all other users.',
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: _websiteController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: 'Website or Blog (optional)',
+                              hintText: 'e.g. https://myblog.com',
+                              prefixIcon: Icon(Icons.language_outlined),
+                            ),
+                            validator: (value) =>
+                                _validateOptionalUrl(value, 'website URL'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _instagramController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: 'Instagram Link (optional)',
+                              hintText: 'e.g. https://instagram.com/yourhandle',
+                              prefixIcon: Icon(Icons.camera_alt_outlined),
+                            ),
+                            validator: (value) =>
+                                _validateOptionalUrl(value, 'Instagram URL'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _facebookController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: 'Facebook Link (optional)',
+                              hintText: 'e.g. https://facebook.com/yourprofile',
+                              prefixIcon: Icon(Icons.public),
+                            ),
+                            validator: (value) =>
+                                _validateOptionalUrl(value, 'Facebook URL'),
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _xController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.url,
+                            decoration: const InputDecoration(
+                              labelText: 'X / Twitter Link (optional)',
+                              hintText: 'e.g. https://x.com/yourhandle',
+                              prefixIcon: Icon(Icons.alternate_email),
+                            ),
+                            validator: (value) =>
+                                _validateOptionalUrl(value, 'X / Twitter URL'),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showSocialLinksPublicly,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(
+                                      () => _showSocialLinksPublicly = value,
+                                    );
+                                  },
+                            title: const Text('Show social links publicly'),
+                            subtitle: const Text(
+                              'When off, your social links are hidden from all other users.',
                             ),
                           ),
                           const Divider(height: 32),

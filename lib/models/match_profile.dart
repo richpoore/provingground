@@ -71,28 +71,91 @@ enum AnswerSource {
 /// Structured contact and identity metadata specific to a church profile.
 class ChurchDetails {
   const ChurchDetails({
-    this.city = '',
-    this.denomination = '',
     this.address = '',
+    this.city = '',
+    this.state = '',
+    this.zipCode = '',
+    this.denomination = '',
     this.phone = '',
     this.websiteUrl = '',
     this.googleBusinessUrl = '',
   });
 
-  final String city;
-  final String denomination;
   final String address;
+  final String city;
+  final String state;
+  final String zipCode;
+  final String denomination;
   final String phone;
   final String websiteUrl;
   final String googleBusinessUrl;
 
+  String get cityStateZip {
+    final cityState = city.isNotEmpty && state.isNotEmpty
+        ? '$city, $state'
+        : (city.isNotEmpty ? city : state);
+    if (cityState.isNotEmpty && zipCode.isNotEmpty) {
+      return '$cityState $zipCode';
+    }
+    return cityState.isNotEmpty ? cityState : zipCode;
+  }
+
+  /// Formatted in standard Address, City, State, ZIP order.
+  String get formattedFullAddress {
+    final parts = <String>[
+      if (address.isNotEmpty) address,
+      if (cityStateZip.isNotEmpty) cityStateZip,
+    ];
+    return parts.join('\n');
+  }
+
   bool get hasAnyInfo =>
-      city.isNotEmpty ||
-      denomination.isNotEmpty ||
       address.isNotEmpty ||
+      city.isNotEmpty ||
+      state.isNotEmpty ||
+      zipCode.isNotEmpty ||
+      denomination.isNotEmpty ||
       phone.isNotEmpty ||
       websiteUrl.isNotEmpty ||
       googleBusinessUrl.isNotEmpty;
+}
+
+/// Optional profile details shared by an individual member.
+/// [phone] and [socialLinks] are only populated when the member opted to make
+/// them public.
+class PersonDetails {
+  const PersonDetails({
+    this.displayName = '',
+    this.city = '',
+    this.state = '',
+    this.denominationBackground = '',
+    this.lookingFor = '',
+    this.phone = '',
+    this.socialLinks = const {},
+  });
+
+  final String displayName;
+  final String city;
+  final String state;
+  final String denominationBackground;
+  final String lookingFor;
+  final String phone;
+  final Map<String, String> socialLinks;
+
+  String get locationLabel {
+    if (city.isNotEmpty && state.isNotEmpty) return '$city, $state';
+    if (city.isNotEmpty) return city;
+    return state;
+  }
+
+  bool get hasAnyInfo =>
+      displayName.isNotEmpty ||
+      city.isNotEmpty ||
+      state.isNotEmpty ||
+      denominationBackground.isNotEmpty ||
+      lookingFor.isNotEmpty ||
+      phone.isNotEmpty ||
+      socialLinks.values.any((v) => v.trim().isNotEmpty);
 }
 
 /// Unified profile representing either a Person or a Church that can be matched
@@ -113,6 +176,7 @@ class MatchProfile {
     this.compiledAnswerDistributions = const {},
     this.verificationStatus,
     this.churchDetails,
+    this.personDetails,
     this.createdBy,
     this.claimedBy,
     this.responses,
@@ -129,6 +193,7 @@ class MatchProfile {
     required String subtitle,
     required String bio,
     required Map<String, QuestionResponse> responses,
+    PersonDetails? personDetails,
   }) {
     final distributions = <String, Map<int, double>>{
       for (final entry in responses.entries)
@@ -142,6 +207,7 @@ class MatchProfile {
       bio: bio,
       answerSource: AnswerSource.individual,
       answerDistributions: distributions,
+      personDetails: personDetails,
       responses: responses,
     );
   }
@@ -156,6 +222,7 @@ class MatchProfile {
     required Map<String, int> publicAnswers,
     required double youMatchThem,
     required double rawYouMatchThem,
+    PersonDetails? personDetails,
   }) {
     final distributions = <String, Map<int, double>>{
       for (final entry in publicAnswers.entries) entry.key: {entry.value: 1.0},
@@ -168,6 +235,7 @@ class MatchProfile {
       bio: bio,
       answerSource: AnswerSource.individual,
       answerDistributions: distributions,
+      personDetails: personDetails,
       precomputedYouMatchThem: youMatchThem,
       precomputedRawYouMatchThem: rawYouMatchThem,
     );
@@ -328,6 +396,9 @@ class MatchProfile {
 
   /// Structured church contact & denomination info (`null` for people).
   final ChurchDetails? churchDetails;
+
+  /// Optional profile details for an individual member (`null` for churches).
+  final PersonDetails? personDetails;
 
   /// User ID of the user who added this church (if community-added).
   final String? createdBy;

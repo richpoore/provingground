@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,6 +27,23 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isSubmitting = false;
   String? _errorMessage;
+  String? _infoMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      final params = Uri.base.queryParameters;
+      final errorDesc = params['error_description'];
+      if (errorDesc != null && errorDesc.isNotEmpty) {
+        _infoMessage =
+            'If you already clicked your confirmation email once, your account is likely verified—go ahead and sign in below!';
+      } else if (params.containsKey('code')) {
+        _infoMessage =
+            'Email confirmed! Signing you in—if you opened the link in a different browser, sign in below with your email and password.';
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -39,6 +57,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _isSignUpMode = !_isSignUpMode;
       _errorMessage = null;
+      _infoMessage = null;
     });
   }
 
@@ -50,12 +69,14 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;
+      _infoMessage = null;
     });
 
     try {
       if (_isSignUpMode) {
+        final submittedEmail = _emailController.text.trim();
         final result = await widget.repository.signUp(
-          email: _emailController.text.trim(),
+          email: submittedEmail,
           password: _passwordController.text,
           username: _usernameController.text.trim(),
         );
@@ -66,14 +87,9 @@ class _LoginScreenState extends State<LoginScreen> {
           setState(() {
             _isSubmitting = false;
             _isSignUpMode = false;
+            _infoMessage =
+                'Account created! Check $submittedEmail for your confirmation link, click it once, then sign in below.';
           });
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Account created! Check your email to confirm your address, then sign in.',
-              ),
-            ),
-          );
           return;
         }
 
@@ -160,6 +176,34 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 28),
+                    if (_infoMessage != null) ...[
+                      Card(
+                        elevation: 0,
+                        color: theme.colorScheme.primaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.mark_email_read_outlined,
+                                color: theme.colorScheme.onPrimaryContainer,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _infoMessage!,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     if (_errorMessage != null) ...[
                       Card(
                         elevation: 0,

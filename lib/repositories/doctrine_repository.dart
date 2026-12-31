@@ -31,6 +31,10 @@ class SignUpResult {
 abstract class DoctrineRepository {
   AuthUserSession? get currentSession;
 
+  /// Emits when the underlying auth state changes (for example, after clicking
+  /// an email confirmation link on Flutter Web).
+  Stream<AuthUserSession?> get authStateChanges;
+
   Future<AuthUserSession?> restoreSession();
 
   Future<AuthUserSession> signIn({
@@ -50,6 +54,15 @@ abstract class DoctrineRepository {
 
   Future<UserProfile> updateCurrentProfile({
     required String username,
+    String displayName = '',
+    String city = '',
+    String state = '',
+    String denominationBackground = '',
+    String lookingFor = '',
+    String phone = '',
+    bool showPhonePublicly = false,
+    Map<String, String> socialLinks = const {},
+    bool showSocialLinksPublicly = false,
     required String subtitle,
     required String bio,
     required bool isDiscoverable,
@@ -84,9 +97,11 @@ abstract class DoctrineRepository {
 
   Future<MatchProfile> createChurch({
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',
@@ -97,9 +112,11 @@ abstract class DoctrineRepository {
   Future<MatchProfile> updateChurch({
     required String churchId,
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',

@@ -27,6 +27,15 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
 
   AuthUserSession? _session;
   UserRole _role;
+  String _displayName = '';
+  String _city = '';
+  String _state = '';
+  String _denominationBackground = '';
+  String _lookingFor = '';
+  String _phone = '';
+  bool _showPhonePublicly = false;
+  Map<String, String> _socialLinks = const {};
+  bool _showSocialLinksPublicly = false;
   String _subtitle = '';
   String _bio = '';
   bool _isDiscoverable = true;
@@ -42,6 +51,9 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
 
   @override
   AuthUserSession? get currentSession => _session;
+
+  @override
+  Stream<AuthUserSession?> get authStateChanges => const Stream.empty();
 
   @override
   Future<AuthUserSession?> restoreSession() async => _session;
@@ -90,6 +102,15 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       id: session.userId,
       username: session.username,
       email: session.email,
+      displayName: _displayName,
+      city: _city,
+      state: _state,
+      denominationBackground: _denominationBackground,
+      lookingFor: _lookingFor,
+      phone: _phone,
+      showPhonePublicly: _showPhonePublicly,
+      socialLinks: Map<String, String>.unmodifiable(_socialLinks),
+      showSocialLinksPublicly: _showSocialLinksPublicly,
       subtitle: _subtitle,
       bio: _bio,
       isDiscoverable: _isDiscoverable,
@@ -101,6 +122,15 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   @override
   Future<UserProfile> updateCurrentProfile({
     required String username,
+    String displayName = '',
+    String city = '',
+    String state = '',
+    String denominationBackground = '',
+    String lookingFor = '',
+    String phone = '',
+    bool showPhonePublicly = false,
+    Map<String, String> socialLinks = const {},
+    bool showSocialLinksPublicly = false,
     required String subtitle,
     required String bio,
     required bool isDiscoverable,
@@ -113,6 +143,18 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       username: username.trim(),
       email: session.email,
     );
+    _displayName = displayName.trim();
+    _city = city.trim();
+    _state = state.trim();
+    _denominationBackground = denominationBackground.trim();
+    _lookingFor = lookingFor.trim();
+    _phone = phone.trim();
+    _showPhonePublicly = showPhonePublicly;
+    _socialLinks = {
+      for (final entry in socialLinks.entries)
+        if (entry.value.trim().isNotEmpty) entry.key: entry.value.trim(),
+    };
+    _showSocialLinksPublicly = showSocialLinksPublicly;
     _subtitle = subtitle.trim();
     _bio = bio.trim();
     _isDiscoverable = isDiscoverable;
@@ -194,9 +236,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',
@@ -211,9 +255,13 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
         : const <String, Map<int, double>>{};
 
     final trimmedCity = city.trim();
+    final trimmedState = state.trim();
     final trimmedDenom = denomination.trim();
+    final location = trimmedCity.isNotEmpty && trimmedState.isNotEmpty
+        ? '$trimmedCity, $trimmedState'
+        : (trimmedCity.isNotEmpty ? trimmedCity : trimmedState);
     final subtitle = [
-      if (trimmedCity.isNotEmpty) trimmedCity,
+      if (location.isNotEmpty) location,
       if (trimmedDenom.isNotEmpty) trimmedDenom,
     ].join(' · ');
 
@@ -226,9 +274,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       affiliatedMemberCount: affiliateCreator ? 1 : 0,
       createdBy: _session?.userId,
       churchDetails: ChurchDetails(
-        city: trimmedCity,
-        denomination: trimmedDenom,
         address: address.trim(),
+        city: trimmedCity,
+        state: trimmedState,
+        zipCode: zipCode.trim(),
+        denomination: trimmedDenom,
         phone: phone.trim(),
         websiteUrl: websiteUrl.trim(),
         googleBusinessUrl: googleBusinessUrl.trim(),
@@ -246,9 +296,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   Future<MatchProfile> updateChurch({
     required String churchId,
     required String name,
-    required String city,
-    String denomination = '',
     String address = '',
+    required String city,
+    required String state,
+    String zipCode = '',
+    String denomination = '',
     String phone = '',
     String websiteUrl = '',
     String googleBusinessUrl = '',
@@ -260,9 +312,13 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     }
     final existing = _profiles[idx];
     final trimmedCity = city.trim();
+    final trimmedState = state.trim();
     final trimmedDenom = denomination.trim();
+    final location = trimmedCity.isNotEmpty && trimmedState.isNotEmpty
+        ? '$trimmedCity, $trimmedState'
+        : (trimmedCity.isNotEmpty ? trimmedCity : trimmedState);
     final subtitle = [
-      if (trimmedCity.isNotEmpty) trimmedCity,
+      if (location.isNotEmpty) location,
       if (trimmedDenom.isNotEmpty) trimmedDenom,
     ].join(' · ');
 
@@ -277,9 +333,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       createdBy: existing.createdBy,
       claimedBy: existing.claimedBy,
       churchDetails: ChurchDetails(
-        city: trimmedCity,
-        denomination: trimmedDenom,
         address: address.trim(),
+        city: trimmedCity,
+        state: trimmedState,
+        zipCode: zipCode.trim(),
+        denomination: trimmedDenom,
         phone: phone.trim(),
         websiteUrl: websiteUrl.trim(),
         googleBusinessUrl: googleBusinessUrl.trim(),
