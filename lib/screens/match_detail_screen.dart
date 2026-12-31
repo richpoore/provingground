@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/match_profile.dart';
 import '../models/question.dart';
@@ -47,6 +48,108 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> _openExternalLink(String rawUri) async {
+    final uri = Uri.tryParse(rawUri);
+    if (uri == null) return;
+    final launched = await launchUrl(
+      uri,
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open $rawUri')),
+      );
+    }
+  }
+
+  Widget _buildChurchDetailsCard(
+    BuildContext context,
+    ChurchDetails details,
+  ) {
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Church Information',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (details.denomination.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.account_balance_outlined),
+                title: const Text('Denomination / Tradition'),
+                subtitle: Text(details.denomination),
+              ),
+            if (details.address.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_on_outlined),
+                title: const Text('Address'),
+                subtitle: Text(details.address),
+              ),
+            if (details.phone.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.phone_outlined),
+                title: const Text('Phone'),
+                subtitle: Text(details.phone),
+                trailing: const Icon(Icons.call_made, size: 18),
+                onTap: () {
+                  final digits = details.phone.replaceAll(
+                    RegExp(r'[^0-9+]'),
+                    '',
+                  );
+                  if (digits.isNotEmpty) {
+                    _openExternalLink('tel:$digits');
+                  }
+                },
+              ),
+            if (details.websiteUrl.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.language_outlined),
+                title: const Text('Website'),
+                subtitle: Text(
+                  details.websiteUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _openExternalLink(details.websiteUrl),
+              ),
+            if (details.googleBusinessUrl.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.map_outlined),
+                title: const Text('Google Business Page'),
+                subtitle: const Text('Open in Google Maps'),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => _openExternalLink(details.googleBusinessUrl),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -328,6 +431,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       ),
                     ),
                   ),
+                  if (isChurch &&
+                      profile.churchDetails != null &&
+                      profile.churchDetails!.hasAnyInfo) ...[
+                    const SizedBox(height: 16),
+                    _buildChurchDetailsCard(context, profile.churchDetails!),
+                  ],
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     onPressed: _handleActionTap,

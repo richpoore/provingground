@@ -67,6 +67,30 @@ enum AnswerSource {
   final String description;
 }
 
+/// Structured contact and identity metadata specific to a church profile.
+class ChurchDetails {
+  const ChurchDetails({
+    this.denomination = '',
+    this.address = '',
+    this.phone = '',
+    this.websiteUrl = '',
+    this.googleBusinessUrl = '',
+  });
+
+  final String denomination;
+  final String address;
+  final String phone;
+  final String websiteUrl;
+  final String googleBusinessUrl;
+
+  bool get hasAnyInfo =>
+      denomination.isNotEmpty ||
+      address.isNotEmpty ||
+      phone.isNotEmpty ||
+      websiteUrl.isNotEmpty ||
+      googleBusinessUrl.isNotEmpty;
+}
+
 /// Unified profile representing either a Person or a Church that can be matched
 /// against the current user's [QuestionResponse] map.
 ///
@@ -84,6 +108,7 @@ class MatchProfile {
     this.officialAnswerDistributions = const {},
     this.compiledAnswerDistributions = const {},
     this.verificationStatus,
+    this.churchDetails,
     this.responses,
     this.precomputedYouMatchThem,
     this.precomputedRawYouMatchThem,
@@ -151,6 +176,7 @@ class MatchProfile {
     required String bio,
     required ChurchVerificationStatus verificationStatus,
     required int affiliatedMemberCount,
+    ChurchDetails? churchDetails,
     Map<String, Map<int, double>> officialAnswerDistributions = const {},
     Map<String, Map<int, double>> compiledAnswerDistributions = const {},
   }) {
@@ -173,6 +199,7 @@ class MatchProfile {
       officialAnswerDistributions: officialAnswerDistributions,
       compiledAnswerDistributions: compiledAnswerDistributions,
       verificationStatus: verificationStatus,
+      churchDetails: churchDetails,
       affiliatedMemberCount: affiliatedMemberCount,
     );
   }
@@ -187,6 +214,7 @@ class MatchProfile {
     required String bio,
     required AnswerSource answerSource,
     required Map<String, int> answers,
+    ChurchDetails? churchDetails,
   }) {
     final distributions = <String, Map<int, double>>{
       for (final entry in answers.entries) entry.key: {entry.value: 1.0},
@@ -208,6 +236,7 @@ class MatchProfile {
                 ? ChurchVerificationStatus.claimed
                 : ChurchVerificationStatus.unverified)
           : null,
+      churchDetails: churchDetails,
       affiliatedMemberCount: kind == MatchKind.church ? 0 : null,
     );
   }
@@ -220,6 +249,7 @@ class MatchProfile {
     required String subtitle,
     required String bio,
     required List<Map<String, int>> memberAnswers,
+    ChurchDetails? churchDetails,
   }) {
     final countsByQuestion = <String, Map<int, int>>{};
     final totalsByQuestion = <String, int>{};
@@ -256,6 +286,7 @@ class MatchProfile {
       verificationStatus: memberCount >= 3
           ? ChurchVerificationStatus.communityVerified
           : ChurchVerificationStatus.unverified,
+      churchDetails: churchDetails,
       affiliatedMemberCount: memberCount,
     );
   }
@@ -278,6 +309,9 @@ class MatchProfile {
 
   /// Verification badge for churches (`null` for people).
   final ChurchVerificationStatus? verificationStatus;
+
+  /// Structured church contact & denomination info (`null` for people).
+  final ChurchDetails? churchDetails;
 
   /// Full preferences for local two-way matching (tests / offline mode).
   final Map<String, QuestionResponse>? responses;

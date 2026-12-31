@@ -416,6 +416,13 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       ),
       affiliatedMemberCount:
           (row['affiliated_member_count'] as num?)?.toInt() ?? 0,
+      churchDetails: ChurchDetails(
+        denomination: row['denomination'] as String? ?? '',
+        address: row['address'] as String? ?? '',
+        phone: row['phone'] as String? ?? '',
+        websiteUrl: row['website_url'] as String? ?? '',
+        googleBusinessUrl: row['google_business_url'] as String? ?? '',
+      ),
       officialAnswerDistributions: _normalizeCounts(officialCounts),
       compiledAnswerDistributions: _normalizeCounts(compiledCounts),
     );
@@ -426,7 +433,8 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final churchRows = await _client
         .from('churches')
         .select(
-          'id, name, subtitle, bio, verification_status, affiliated_member_count, '
+          'id, name, subtitle, bio, denomination, address, phone, website_url, '
+          'google_business_url, verification_status, affiliated_member_count, '
           'church_answers(source_type, question_id, option_index, answer_count)',
         )
         .order('name', ascending: true);
@@ -439,7 +447,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String subtitle,
+    required String denomination,
+    required String address,
+    required String phone,
+    required String websiteUrl,
+    required String googleBusinessUrl,
     required String bio,
     required bool affiliateCreator,
   }) async {
@@ -449,6 +461,14 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     }
 
     final trimmedName = name.trim();
+    final trimmedDenomination = denomination.trim();
+    final trimmedAddress = address.trim();
+    final subtitleParts = <String>[
+      if (trimmedAddress.isNotEmpty) trimmedAddress,
+      if (trimmedDenomination.isNotEmpty) trimmedDenomination,
+    ];
+    final computedSubtitle = subtitleParts.join(' · ');
+
     final slugBase = trimmedName
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
@@ -461,16 +481,19 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .insert({
           'slug': slug,
           'name': trimmedName,
-          'subtitle': subtitle.trim(),
+          'subtitle': computedSubtitle,
+          'denomination': trimmedDenomination,
+          'address': trimmedAddress,
+          'phone': phone.trim(),
+          'website_url': websiteUrl.trim(),
+          'google_business_url': googleBusinessUrl.trim(),
           'bio': bio.trim(),
           'answer_source': 'compiled_members',
           'verification_status': 'unverified',
           'affiliated_member_count': 0,
           'created_by': session.userId,
         })
-        .select(
-          'id, name, subtitle, bio, verification_status, affiliated_member_count',
-        )
+        .select('id')
         .single();
 
     final churchId = inserted['id'] as String;
@@ -488,7 +511,8 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final refreshed = await _client
         .from('churches')
         .select(
-          'id, name, subtitle, bio, verification_status, affiliated_member_count, '
+          'id, name, subtitle, bio, denomination, address, phone, website_url, '
+          'google_business_url, verification_status, affiliated_member_count, '
           'church_answers(source_type, question_id, option_index, answer_count)',
         )
         .eq('id', churchId)

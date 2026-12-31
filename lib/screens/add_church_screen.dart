@@ -20,7 +20,11 @@ class AddChurchScreen extends StatefulWidget {
 class _AddChurchScreenState extends State<AddChurchScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
-  final _subtitleController = TextEditingController();
+  final _denominationController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _websiteController = TextEditingController();
+  final _googleBusinessController = TextEditingController();
   final _bioController = TextEditingController();
 
   bool _affiliateCreator = true;
@@ -38,7 +42,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     _nameController
       ..removeListener(_checkForSimilarChurches)
       ..dispose();
-    _subtitleController.dispose();
+    _denominationController.dispose();
+    _addressController.dispose();
+    _phoneController.dispose();
+    _websiteController.dispose();
+    _googleBusinessController.dispose();
     _bioController.dispose();
     super.dispose();
   }
@@ -59,6 +67,25 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     setState(() => _similarChurches = matches);
   }
 
+  String _normalizeUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return 'https://$trimmed';
+  }
+
+  String? _validateOptionalUrl(String? value, String label) {
+    if (value == null || value.trim().isEmpty) return null;
+    final normalized = _normalizeUrl(value);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty || !uri.host.contains('.')) {
+      return 'Please enter a valid $label (e.g. https://example.org).';
+    }
+    return null;
+  }
+
   Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -67,7 +94,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     try {
       final created = await widget.repository.createChurch(
         name: _nameController.text.trim(),
-        subtitle: _subtitleController.text.trim(),
+        denomination: _denominationController.text.trim(),
+        address: _addressController.text.trim(),
+        phone: _phoneController.text.trim(),
+        websiteUrl: _normalizeUrl(_websiteController.text),
+        googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
         bio: _bioController.text.trim(),
         affiliateCreator: _affiliateCreator,
       );
@@ -177,19 +208,74 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     ],
                     const SizedBox(height: 16),
                     TextFormField(
-                      controller: _subtitleController,
+                      controller: _denominationController,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
-                        labelText: 'Location & Tradition',
-                        hintText: 'e.g. Austin, TX · Reformed Baptist',
+                        labelText: 'Denomination or Tradition',
+                        hintText:
+                            'e.g. Reformed, Baptist, Catholic, Lutheran, Non-Denominational',
+                        prefixIcon: Icon(Icons.account_balance_outlined),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter a denomination or tradition.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _addressController,
+                      textInputAction: TextInputAction.next,
+                      keyboardType: TextInputType.streetAddress,
+                      decoration: const InputDecoration(
+                        labelText: 'Address',
+                        hintText: 'e.g. 123 Main St, Austin, TX 78701',
                         prefixIcon: Icon(Icons.location_on_outlined),
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
-                          return 'Please enter a city/state (and optional tradition).';
+                          return 'Please enter the church address.';
                         }
                         return null;
                       },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _phoneController,
+                      textInputAction: TextInputAction.next,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone Number (optional)',
+                        hintText: 'e.g. (512) 555-0142',
+                        prefixIcon: Icon(Icons.phone_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _websiteController,
+                      textInputAction: TextInputAction.next,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        labelText: 'Website (optional)',
+                        hintText: 'e.g. https://trinitybible.org',
+                        prefixIcon: Icon(Icons.language_outlined),
+                      ),
+                      validator: (value) =>
+                          _validateOptionalUrl(value, 'website URL'),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _googleBusinessController,
+                      textInputAction: TextInputAction.next,
+                      keyboardType: TextInputType.url,
+                      decoration: const InputDecoration(
+                        labelText: 'Google Business Page Link (optional)',
+                        hintText: 'e.g. https://maps.google.com/...',
+                        prefixIcon: Icon(Icons.map_outlined),
+                      ),
+                      validator: (value) =>
+                          _validateOptionalUrl(value, 'Google Business link'),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(

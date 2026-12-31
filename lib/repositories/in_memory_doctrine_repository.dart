@@ -194,7 +194,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String subtitle,
+    required String denomination,
+    required String address,
+    required String phone,
+    required String websiteUrl,
+    required String googleBusinessUrl,
     required String bio,
     required bool affiliateCreator,
   }) async {
@@ -205,13 +209,27 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
           }
         : const <String, Map<int, double>>{};
 
+    final trimmedDenom = denomination.trim();
+    final trimmedAddr = address.trim();
+    final subtitle = [
+      if (trimmedAddr.isNotEmpty) trimmedAddr,
+      if (trimmedDenom.isNotEmpty) trimmedDenom,
+    ].join(' · ');
+
     final church = MatchProfile.church(
       id: 'church_${DateTime.now().microsecondsSinceEpoch}',
       name: name.trim(),
-      subtitle: subtitle.trim(),
+      subtitle: subtitle,
       bio: bio.trim(),
       verificationStatus: ChurchVerificationStatus.unverified,
       affiliatedMemberCount: affiliateCreator ? 1 : 0,
+      churchDetails: ChurchDetails(
+        denomination: trimmedDenom,
+        address: trimmedAddr,
+        phone: phone.trim(),
+        websiteUrl: websiteUrl.trim(),
+        googleBusinessUrl: googleBusinessUrl.trim(),
+      ),
       compiledAnswerDistributions: compiledDist,
     );
     _profiles.add(church);

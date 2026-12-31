@@ -308,8 +308,27 @@ void main() {
         'Trinity Bible Church',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Location & Tradition'),
-        'Austin, TX · Non-Denominational',
+        find.widgetWithText(TextFormField, 'Denomination or Tradition'),
+        'Non-Denominational',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Address'),
+        '123 Main St, Austin, TX 78701',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone Number (optional)'),
+        '(512) 555-0199',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Website (optional)'),
+        'trinitybible.org',
+      );
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Google Business Page Link (optional)',
+        ),
+        'https://maps.google.com/?q=Trinity+Bible+Austin',
       );
 
       final submitChurchBtn = find.text('Add Church');
@@ -319,6 +338,19 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Trinity Bible Church'), findsOneWidget);
+
+      final churches = await memberRepo.fetchChurches();
+      final added = churches.firstWhere(
+        (c) => c.name == 'Trinity Bible Church',
+      );
+      expect(added.churchDetails?.denomination, 'Non-Denominational');
+      expect(added.churchDetails?.address, '123 Main St, Austin, TX 78701');
+      expect(added.churchDetails?.phone, '(512) 555-0199');
+      expect(added.churchDetails?.websiteUrl, 'https://trinitybible.org');
+      expect(
+        added.churchDetails?.googleBusinessUrl,
+        'https://maps.google.com/?q=Trinity+Bible+Austin',
+      );
     },
   );
 

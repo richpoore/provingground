@@ -84,7 +84,11 @@ abstract class DoctrineRepository {
 
   Future<MatchProfile> createChurch({
     required String name,
-    required String subtitle,
+    required String denomination,
+    required String address,
+    required String phone,
+    required String websiteUrl,
+    required String googleBusinessUrl,
     required String bio,
     required bool affiliateCreator,
   });
