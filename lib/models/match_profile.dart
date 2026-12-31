@@ -9,6 +9,40 @@ enum MatchKind {
   final String label;
 }
 
+enum ChurchVerificationStatus {
+  unverified(
+    badgeLabel: 'Unverified',
+    description:
+        'Community-submitted church awaiting more affiliated members or staff verification.',
+  ),
+  communityVerified(
+    badgeLabel: 'Community Verified',
+    description:
+        'Verified by multiple affiliated members attending this church.',
+  ),
+  claimed(
+    badgeLabel: 'Claimed by Staff',
+    description:
+        'Official church profile claimed and maintained by church staff.',
+  );
+
+  const ChurchVerificationStatus({
+    required this.badgeLabel,
+    required this.description,
+  });
+
+  final String badgeLabel;
+  final String description;
+
+  static ChurchVerificationStatus fromDb(String? value) {
+    return switch (value) {
+      'claimed' => ChurchVerificationStatus.claimed,
+      'community_verified' => ChurchVerificationStatus.communityVerified,
+      _ => ChurchVerificationStatus.unverified,
+    };
+  }
+}
+
 enum AnswerSource {
   individual(
     badgeLabel: 'Member Profile',
@@ -35,6 +69,9 @@ enum AnswerSource {
 
 /// Unified profile representing either a Person or a Church that can be matched
 /// against the current user's [QuestionResponse] map.
+///
+/// Churches may carry *both* [officialAnswerDistributions] (verified staff
+/// answers) and [compiledAnswerDistributions] (member-compiled rollups).
 class MatchProfile {
   const MatchProfile({
     required this.id,
@@ -44,6 +81,9 @@ class MatchProfile {
     required this.bio,
     required this.answerSource,
     required this.answerDistributions,
+    this.officialAnswerDistributions = const {},
+    this.compiledAnswerDistributions = const {},
+    this.verificationStatus,
     this.responses,
     this.precomputedYouMatchThem,
     this.precomputedRawYouMatchThem,
@@ -102,6 +142,41 @@ class MatchProfile {
     );
   }
 
+  /// Creates a church profile supporting both official staff answers and
+  /// compiled member rollups simultaneously.
+  factory MatchProfile.church({
+    required String id,
+    required String name,
+    required String subtitle,
+    required String bio,
+    required ChurchVerificationStatus verificationStatus,
+    required int affiliatedMemberCount,
+    Map<String, Map<int, double>> officialAnswerDistributions = const {},
+    Map<String, Map<int, double>> compiledAnswerDistributions = const {},
+  }) {
+    final hasOfficial = officialAnswerDistributions.isNotEmpty;
+    final primaryDist = hasOfficial
+        ? officialAnswerDistributions
+        : compiledAnswerDistributions;
+    final source = hasOfficial
+        ? AnswerSource.officialStaff
+        : AnswerSource.compiledMembers;
+
+    return MatchProfile(
+      id: id,
+      name: name,
+      kind: MatchKind.church,
+      subtitle: subtitle,
+      bio: bio,
+      answerSource: source,
+      answerDistributions: primaryDist,
+      officialAnswerDistributions: officialAnswerDistributions,
+      compiledAnswerDistributions: compiledAnswerDistributions,
+      verificationStatus: verificationStatus,
+      affiliatedMemberCount: affiliatedMemberCount,
+    );
+  }
+
   /// Creates a profile where each question has a single chosen answer (100%
   /// share)—used for official church staff profiles (or one-way profiles).
   factory MatchProfile.fromSingleAnswers({
@@ -124,6 +199,16 @@ class MatchProfile {
       bio: bio,
       answerSource: answerSource,
       answerDistributions: distributions,
+      officialAnswerDistributions:
+          kind == MatchKind.church && answerSource == AnswerSource.officialStaff
+              ? distributions
+              : const {},
+      verificationStatus: kind == MatchKind.church
+          ? (answerSource == AnswerSource.officialStaff
+                ? ChurchVerificationStatus.claimed
+                : ChurchVerificationStatus.unverified)
+          : null,
+      affiliatedMemberCount: kind == MatchKind.church ? 0 : null,
     );
   }
 
@@ -158,6 +243,7 @@ class MatchProfile {
       };
     });
 
+    final memberCount = memberAnswers.length;
     return MatchProfile(
       id: id,
       name: name,
@@ -166,7 +252,11 @@ class MatchProfile {
       bio: bio,
       answerSource: AnswerSource.compiledMembers,
       answerDistributions: distributions,
-      affiliatedMemberCount: memberAnswers.length,
+      compiledAnswerDistributions: distributions,
+      verificationStatus: memberCount >= 3
+          ? ChurchVerificationStatus.communityVerified
+          : ChurchVerificationStatus.unverified,
+      affiliatedMemberCount: memberCount,
     );
   }
 
@@ -177,8 +267,17 @@ class MatchProfile {
   final String bio;
   final AnswerSource answerSource;
 
-  /// Maps `questionId -> { optionIndex: share (0.0..1.0) }`.
+  /// Primary distribution used for default scoring & topic breakdown.
   final Map<String, Map<int, double>> answerDistributions;
+
+  /// Official church staff answer distributions (when claimed and answered).
+  final Map<String, Map<int, double>> officialAnswerDistributions;
+
+  /// Member-compiled answer distributions (from affiliated users).
+  final Map<String, Map<int, double>> compiledAnswerDistributions;
+
+  /// Verification badge for churches (`null` for people).
+  final ChurchVerificationStatus? verificationStatus;
 
   /// Full preferences for local two-way matching (tests / offline mode).
   final Map<String, QuestionResponse>? responses;
@@ -188,14 +287,23 @@ class MatchProfile {
   final double? precomputedYouMatchThem;
   final double? precomputedRawYouMatchThem;
 
-  /// Number of affiliated members when [answerSource] is
-  /// [AnswerSource.compiledMembers].
+  /// Number of affiliated members for churches.
   final int? affiliatedMemberCount;
 
+  bool get hasOfficialAnswers => officialAnswerDistributions.isNotEmpty;
+  bool get hasCompiledAnswers => compiledAnswerDistributions.isNotEmpty;
+
   String get sourceLabel {
-    if (answerSource == AnswerSource.compiledMembers &&
-        affiliatedMemberCount != null) {
-      return 'Compiled · $affiliatedMemberCount members';
+    if (kind == MatchKind.church) {
+      if (hasOfficialAnswers && hasCompiledAnswers) {
+        final count = affiliatedMemberCount ?? 0;
+        return 'Official + $count ${count == 1 ? 'member' : 'members'}';
+      }
+      if (hasOfficialAnswers) {
+        return AnswerSource.officialStaff.badgeLabel;
+      }
+      final count = affiliatedMemberCount ?? 0;
+      return 'Compiled · $count ${count == 1 ? 'member' : 'members'}';
     }
     return answerSource.badgeLabel;
   }

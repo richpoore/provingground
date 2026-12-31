@@ -23,11 +23,16 @@ class QuestionComparison {
     required this.userResponse,
     required this.targetDistribution,
     required this.compatibility,
+    this.compiledDistribution = const {},
   });
 
   final Question question;
   final QuestionResponse userResponse;
   final Map<int, double> targetDistribution;
+
+  /// Optional compiled member distribution when a church also has official
+  /// staff answers.
+  final Map<int, double> compiledDistribution;
 
   /// Compatibility on this specific question from the current user's
   /// perspective (0.0 to 1.0).
@@ -65,6 +70,8 @@ class ProfileMatchResult {
     required this.mutualMatch,
     required this.sharedQuestionCount,
     required this.comparisons,
+    this.officialMatchesYou,
+    this.compiledMatchesYou,
   });
 
   final MatchProfile profile;
@@ -88,12 +95,34 @@ class ProfileMatchResult {
   /// exist; equals [matchesYou] for one-way profiles like churches.
   final double mutualMatch;
 
+  /// Church-specific official staff match score (when official answers exist).
+  final double? officialMatchesYou;
+
+  /// Church-specific compiled member match score (when compiled member answers exist).
+  final double? compiledMatchesYou;
+
   /// Number of questions both sides answered.
   final int sharedQuestionCount;
 
   final List<QuestionComparison> comparisons;
 
   bool get isTwoWay => youMatchThem != null;
+  bool get hasDualChurchScores =>
+      officialMatchesYou != null && compiledMatchesYou != null;
+}
+
+class _DirectionalEvaluation {
+  const _DirectionalEvaluation({
+    required this.adjustedScore,
+    required this.rawScore,
+    required this.sharedCount,
+    required this.comparisons,
+  });
+
+  final double adjustedScore;
+  final double rawScore;
+  final int sharedCount;
+  final List<QuestionComparison> comparisons;
 }
 
 class MatchingService {
@@ -106,6 +135,64 @@ class MatchingService {
     if (sharedWeightedCount <= 0 || rawScore <= 0.0) return 0.0;
     final penalty = 1.0 / (sharedWeightedCount + 1);
     return (rawScore - penalty).clamp(0.0, 1.0);
+  }
+
+  static _DirectionalEvaluation _evaluateDistribution({
+    required List<Question> questions,
+    required Map<String, QuestionResponse> userResponses,
+    required Map<String, Map<int, double>> targetDistributions,
+    Map<String, Map<int, double>> secondaryCompiledDistributions = const {},
+  }) {
+    var userEarned = 0.0;
+    var userMax = 0.0;
+    var userWeightedShared = 0;
+    final comparisons = <QuestionComparison>[];
+
+    for (final question in questions) {
+      final userResp = userResponses[question.id];
+      final targetDist = targetDistributions[question.id];
+      if (userResp == null || targetDist == null || targetDist.isEmpty) {
+        continue;
+      }
+
+      var qCompatibility = 0.0;
+      targetDist.forEach((optionIndex, share) {
+        if (optionIndex == userResp.myAnswerIndex) {
+          qCompatibility += share * ownAnswerCredit;
+        } else if (userResp.acceptableAnswerIndices.contains(optionIndex)) {
+          qCompatibility += share * acceptableAnswerCredit;
+        }
+      });
+      qCompatibility = qCompatibility.clamp(0.0, 1.0);
+
+      comparisons.add(
+        QuestionComparison(
+          question: question,
+          userResponse: userResp,
+          targetDistribution: targetDist,
+          compiledDistribution:
+              secondaryCompiledDistributions[question.id] ?? const {},
+          compatibility: qCompatibility,
+        ),
+      );
+
+      final userMultiplier = userResp.importance.multiplier;
+      if (userMultiplier > 0) {
+        userEarned += qCompatibility * userMultiplier;
+        userMax += userMultiplier;
+        userWeightedShared++;
+      }
+    }
+
+    final rawScore = userMax == 0.0 ? 0.0 : userEarned / userMax;
+    final adjustedScore = applyConfidencePenalty(rawScore, userWeightedShared);
+
+    return _DirectionalEvaluation(
+      adjustedScore: adjustedScore,
+      rawScore: rawScore,
+      sharedCount: comparisons.length,
+      comparisons: comparisons,
+    );
   }
 
   /// Calculates a ranked list of theological tradition matches from the user's
@@ -169,8 +256,8 @@ class MatchingService {
   }
 
   /// Calculates compatibility against a list of [MatchProfile]s (works for
-  /// people with two-way preferences, official church staff, and member-compiled
-  /// churches) and sorts by [sortMode].
+  /// people with two-way preferences, official church staff, member-compiled
+  /// churches, and churches with BOTH official and compiled scores).
   static List<ProfileMatchResult> calculateProfileMatches({
     required List<Question> questions,
     required Map<String, QuestionResponse> userResponses,
@@ -178,53 +265,53 @@ class MatchingService {
     MatchSortMode sortMode = MatchSortMode.mutual,
   }) {
     final results = profiles.map((profile) {
-      var userEarned = 0.0;
-      var userMax = 0.0;
-      var userWeightedShared = 0;
+      final primaryEval = _evaluateDistribution(
+        questions: questions,
+        userResponses: userResponses,
+        targetDistributions: profile.answerDistributions,
+        secondaryCompiledDistributions:
+            profile.hasOfficialAnswers && profile.hasCompiledAnswers
+                ? profile.compiledAnswerDistributions
+                : const {},
+      );
 
+      double? officialMatchesYou;
+      double? compiledMatchesYou;
+
+      if (profile.kind == MatchKind.church) {
+        if (profile.hasOfficialAnswers) {
+          final officialEval = _evaluateDistribution(
+            questions: questions,
+            userResponses: userResponses,
+            targetDistributions: profile.officialAnswerDistributions,
+          );
+          if (officialEval.sharedCount > 0) {
+            officialMatchesYou = officialEval.adjustedScore;
+          }
+        }
+        if (profile.hasCompiledAnswers) {
+          final compiledEval = _evaluateDistribution(
+            questions: questions,
+            userResponses: userResponses,
+            targetDistributions: profile.compiledAnswerDistributions,
+          );
+          if (compiledEval.sharedCount > 0) {
+            compiledMatchesYou = compiledEval.adjustedScore;
+          }
+        }
+      }
+
+      // Direction 2 (People): How well does the current user satisfy [profile]?
       var targetEarned = 0.0;
       var targetMax = 0.0;
       var targetWeightedShared = 0;
 
-      final comparisons = <QuestionComparison>[];
+      if (profile.responses != null) {
+        for (final question in questions) {
+          final userResp = userResponses[question.id];
+          final targetResp = profile.responses![question.id];
+          if (userResp == null || targetResp == null) continue;
 
-      for (final question in questions) {
-        final userResp = userResponses[question.id];
-        final targetDist = profile.answerDistributions[question.id];
-        if (userResp == null || targetDist == null || targetDist.isEmpty) {
-          continue;
-        }
-
-        // Direction 1: How well does [profile] satisfy the current user?
-        var qCompatibilityForUser = 0.0;
-        targetDist.forEach((optionIndex, share) {
-          if (optionIndex == userResp.myAnswerIndex) {
-            qCompatibilityForUser += share * ownAnswerCredit;
-          } else if (userResp.acceptableAnswerIndices.contains(optionIndex)) {
-            qCompatibilityForUser += share * acceptableAnswerCredit;
-          }
-        });
-        qCompatibilityForUser = qCompatibilityForUser.clamp(0.0, 1.0);
-
-        comparisons.add(
-          QuestionComparison(
-            question: question,
-            userResponse: userResp,
-            targetDistribution: targetDist,
-            compatibility: qCompatibilityForUser,
-          ),
-        );
-
-        final userMultiplier = userResp.importance.multiplier;
-        if (userMultiplier > 0) {
-          userEarned += qCompatibilityForUser * userMultiplier;
-          userMax += userMultiplier;
-          userWeightedShared++;
-        }
-
-        // Direction 2 (People): How well does the current user satisfy [profile]?
-        final targetResp = profile.responses?[question.id];
-        if (targetResp != null) {
           final targetMultiplier = targetResp.importance.multiplier;
           if (targetMultiplier > 0) {
             final qCompatibilityForTarget =
@@ -241,12 +328,6 @@ class MatchingService {
           }
         }
       }
-
-      final rawMatchesYou = userMax == 0.0 ? 0.0 : userEarned / userMax;
-      final matchesYou = applyConfidencePenalty(
-        rawMatchesYou,
-        userWeightedShared,
-      );
 
       final hasLocalTwoWay = profile.responses != null;
       final hasServerTwoWay = profile.precomputedYouMatchThem != null;
@@ -265,18 +346,20 @@ class MatchingService {
                   ));
 
       final mutualMatch = youMatchThem == null
-          ? matchesYou
-          : math.sqrt(matchesYou * youMatchThem);
+          ? primaryEval.adjustedScore
+          : math.sqrt(primaryEval.adjustedScore * youMatchThem);
 
       return ProfileMatchResult(
         profile: profile,
-        matchesYou: matchesYou,
-        rawMatchesYou: rawMatchesYou,
+        matchesYou: primaryEval.adjustedScore,
+        rawMatchesYou: primaryEval.rawScore,
         youMatchThem: youMatchThem,
         rawYouMatchThem: rawYouMatchThem,
         mutualMatch: mutualMatch,
-        sharedQuestionCount: comparisons.length,
-        comparisons: comparisons,
+        officialMatchesYou: officialMatchesYou,
+        compiledMatchesYou: compiledMatchesYou,
+        sharedQuestionCount: primaryEval.sharedCount,
+        comparisons: primaryEval.comparisons,
       );
     }).toList();
 

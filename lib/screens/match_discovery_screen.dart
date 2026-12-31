@@ -4,6 +4,7 @@ import '../models/match_profile.dart';
 import '../models/question.dart';
 import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
+import 'add_church_screen.dart';
 import 'match_detail_screen.dart';
 
 class MatchDiscoveryScreen extends StatefulWidget {
@@ -96,7 +97,6 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
       );
     } catch (_) {
       if (!mounted) return;
-      // Roll back optimistic state if persistence fails.
       setState(() {
         if (nowConnected) {
           _connectedIds.remove(profile.id);
@@ -123,6 +123,34 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openAddChurch() async {
+    final existingChurches = _allResults
+        .where((r) => r.profile.kind == MatchKind.church)
+        .map((r) => r.profile)
+        .toList();
+
+    final created = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: widget.repository,
+          existingChurches: existingChurches,
+        ),
+      ),
+    );
+    if (created != null && mounted) {
+      await _loadMatches();
+    }
+  }
+
+  IconData _verificationIcon(ChurchVerificationStatus status) {
+    return switch (status) {
+      ChurchVerificationStatus.claimed => Icons.verified,
+      ChurchVerificationStatus.communityVerified => Icons.verified_user_outlined,
+      ChurchVerificationStatus.unverified => Icons.hourglass_bottom_outlined,
+    };
   }
 
   IconData _sourceIcon(AnswerSource source) {
@@ -238,7 +266,9 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              '$matchesYouPercent% matches you',
+                              result.sharedQuestionCount == 0
+                                  ? 'No answers yet'
+                                  : '$matchesYouPercent% matches you',
                               style: theme.textTheme.labelMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: theme.colorScheme.onPrimaryContainer,
@@ -256,20 +286,41 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                             color: theme.colorScheme.primary,
                           ),
                         ),
+                      ] else if (result.hasDualChurchScores) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Official Staff ${(result.officialMatchesYou! * 100).round()}% · Compiled Members (${profile.affiliatedMemberCount ?? 0}) ${(result.compiledMatchesYou! * 100).round()}%',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
                       ],
                       const SizedBox(height: 10),
-                      Text(
-                        profile.bio,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium,
-                      ),
+                      if (profile.bio.isNotEmpty)
+                        Text(
+                          profile.bio,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          if (isChurch && profile.verificationStatus != null)
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: Icon(
+                                _verificationIcon(profile.verificationStatus!),
+                                size: 16,
+                              ),
+                              label: Text(
+                                profile.verificationStatus!.badgeLabel,
+                              ),
+                            ),
                           Chip(
                             visualDensity: VisualDensity.compact,
                             avatar: Icon(
@@ -331,6 +382,13 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
         appBar: AppBar(
           title: const Text('Discover Matches'),
           centerTitle: true,
+          actions: [
+            IconButton(
+              tooltip: 'Add a Church',
+              onPressed: _openAddChurch,
+              icon: const Icon(Icons.add_business_outlined),
+            ),
+          ],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'All'),

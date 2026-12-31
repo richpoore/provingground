@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/user_profile.dart';
 import 'doctrine_repository.dart';
 
 class SupabaseDoctrineRepository implements DoctrineRepository {
@@ -89,6 +90,122 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   Future<void> signOut() async {
     await _client.auth.signOut();
     _currentSession = null;
+  }
+
+  @override
+  Future<UserProfile> fetchCurrentProfile() async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) {
+      throw StateError('Not signed in.');
+    }
+
+    final results = await Future.wait<dynamic>([
+      _client
+          .from('profiles')
+          .select('id, username, subtitle, bio, affiliated_church_id, is_discoverable')
+          .eq('id', session.userId)
+          .single(),
+      _client
+          .from('user_roles')
+          .select('role')
+          .eq('user_id', session.userId)
+          .maybeSingle(),
+    ]);
+
+    final profileRow = results[0] as Map<String, dynamic>;
+    final roleRow = results[1] as Map<String, dynamic>?;
+
+    final username = (profileRow['username'] as String).trim();
+    _currentSession = AuthUserSession(
+      userId: session.userId,
+      username: username,
+      email: session.email,
+    );
+
+    return UserProfile(
+      id: profileRow['id'] as String,
+      username: username,
+      email: session.email,
+      subtitle: profileRow['subtitle'] as String? ?? '',
+      bio: profileRow['bio'] as String? ?? '',
+      isDiscoverable: profileRow['is_discoverable'] as bool? ?? true,
+      affiliatedChurchId: profileRow['affiliated_church_id'] as String?,
+      role: UserRole.fromString(roleRow?['role'] as String?),
+    );
+  }
+
+  @override
+  Future<UserProfile> updateCurrentProfile({
+    required String username,
+    required String subtitle,
+    required String bio,
+    required bool isDiscoverable,
+    String? affiliatedChurchId,
+  }) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) {
+      throw StateError('Not signed in.');
+    }
+
+    await _client
+        .from('profiles')
+        .update({
+          'username': username.trim(),
+          'subtitle': subtitle.trim(),
+          'bio': bio.trim(),
+          'is_discoverable': isDiscoverable,
+          'affiliated_church_id': affiliatedChurchId,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', session.userId);
+
+    return fetchCurrentProfile();
+  }
+
+  @override
+  Future<int> fetchVeteranThreshold() async {
+    final row = await _client
+        .from('app_settings')
+        .select('value_int')
+        .eq('key', 'veteran_question_threshold')
+        .maybeSingle();
+    return (row?['value_int'] as num?)?.toInt() ?? 10;
+  }
+
+  @override
+  Future<List<ManagedUserRole>> fetchManageableUsers() async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) return const [];
+
+    final rows = await _client
+        .from('user_roles')
+        .select('user_id, role, profiles!user_roles_user_id_fkey(username)')
+        .neq('user_id', session.userId)
+        .order('role', ascending: true);
+
+    return (rows as List<dynamic>).map((raw) {
+      final row = raw as Map<String, dynamic>;
+      final profile = row['profiles'] as Map<String, dynamic>?;
+      return ManagedUserRole(
+        userId: row['user_id'] as String,
+        username: profile?['username'] as String? ?? 'Unknown',
+        role: UserRole.fromString(row['role'] as String?),
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> setUserRole({
+    required String targetUserId,
+    required UserRole role,
+  }) async {
+    await _client.rpc(
+      'admin_set_user_role',
+      params: {
+        'target_user_id': targetUserId,
+        'new_role': role.name,
+      },
+    );
   }
 
   @override
@@ -254,63 +371,135 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     }
   }
 
+  Map<String, Map<int, double>> _normalizeCounts(
+    Map<String, Map<int, int>> countsByQuestion,
+  ) {
+    final distributions = <String, Map<int, double>>{};
+    countsByQuestion.forEach((qId, optionCounts) {
+      final total = optionCounts.values.fold<int>(0, (sum, c) => sum + c);
+      if (total <= 0) return;
+      distributions[qId] = {
+        for (final entry in optionCounts.entries)
+          entry.key: entry.value / total,
+      };
+    });
+    return distributions;
+  }
+
+  MatchProfile _mapChurchRow(Map<String, dynamic> row) {
+    final answerRows = (row['church_answers'] as List<dynamic>? ?? const [])
+        .cast<Map<String, dynamic>>();
+
+    final officialCounts = <String, Map<int, int>>{};
+    final compiledCounts = <String, Map<int, int>>{};
+
+    for (final ans in answerRows) {
+      final qId = ans['question_id'] as String;
+      final optIdx = (ans['option_index'] as num).toInt();
+      final count = (ans['answer_count'] as num).toInt();
+      if (count <= 0) continue;
+
+      final target = ans['source_type'] == 'official'
+          ? officialCounts
+          : compiledCounts;
+      final qMap = target.putIfAbsent(qId, () => <int, int>{});
+      qMap[optIdx] = (qMap[optIdx] ?? 0) + count;
+    }
+
+    return MatchProfile.church(
+      id: row['id'] as String,
+      name: row['name'] as String,
+      subtitle: row['subtitle'] as String? ?? '',
+      bio: row['bio'] as String? ?? '',
+      verificationStatus: ChurchVerificationStatus.fromDb(
+        row['verification_status'] as String?,
+      ),
+      affiliatedMemberCount:
+          (row['affiliated_member_count'] as num?)?.toInt() ?? 0,
+      officialAnswerDistributions: _normalizeCounts(officialCounts),
+      compiledAnswerDistributions: _normalizeCounts(compiledCounts),
+    );
+  }
+
   @override
-  Future<List<MatchProfile>> fetchMatchProfiles() async {
+  Future<List<MatchProfile>> fetchChurches() async {
     final churchRows = await _client
         .from('churches')
         .select(
-          'id, name, subtitle, bio, answer_source, affiliated_member_count, '
-          'church_answers(question_id, option_index, answer_count)',
+          'id, name, subtitle, bio, verification_status, affiliated_member_count, '
+          'church_answers(source_type, question_id, option_index, answer_count)',
         )
         .order('name', ascending: true);
 
-    final churches = (churchRows as List<dynamic>).map((raw) {
-      final row = raw as Map<String, dynamic>;
-      final answerRows =
-          (row['church_answers'] as List<dynamic>? ?? const [])
-              .cast<Map<String, dynamic>>();
+    return (churchRows as List<dynamic>)
+        .map((raw) => _mapChurchRow(raw as Map<String, dynamic>))
+        .toList();
+  }
 
-      final countsByQuestion = <String, Map<int, int>>{};
-      final totalsByQuestion = <String, int>{};
+  @override
+  Future<MatchProfile> createChurch({
+    required String name,
+    required String subtitle,
+    required String bio,
+    required bool affiliateCreator,
+  }) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) {
+      throw StateError('You must be signed in to add a church.');
+    }
 
-      for (final ans in answerRows) {
-        final qId = ans['question_id'] as String;
-        final optIdx = (ans['option_index'] as num).toInt();
-        final count = (ans['answer_count'] as num).toInt();
-        if (count <= 0) continue;
+    final trimmedName = name.trim();
+    final slugBase = trimmedName
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final slug =
+        '${slugBase.isEmpty ? 'church' : slugBase}-${DateTime.now().millisecondsSinceEpoch}';
 
-        final qMap = countsByQuestion.putIfAbsent(qId, () => <int, int>{});
-        qMap[optIdx] = (qMap[optIdx] ?? 0) + count;
-        totalsByQuestion[qId] = (totalsByQuestion[qId] ?? 0) + count;
-      }
+    final inserted = await _client
+        .from('churches')
+        .insert({
+          'slug': slug,
+          'name': trimmedName,
+          'subtitle': subtitle.trim(),
+          'bio': bio.trim(),
+          'answer_source': 'compiled_members',
+          'verification_status': 'unverified',
+          'affiliated_member_count': 0,
+          'created_by': session.userId,
+        })
+        .select(
+          'id, name, subtitle, bio, verification_status, affiliated_member_count',
+        )
+        .single();
 
-      final distributions = <String, Map<int, double>>{};
-      countsByQuestion.forEach((qId, optionCounts) {
-        final total = totalsByQuestion[qId] ?? 1;
-        distributions[qId] = {
-          for (final entry in optionCounts.entries)
-            entry.key: entry.value / total,
-        };
-      });
+    final churchId = inserted['id'] as String;
 
-      final source = row['answer_source'] == 'official_staff'
-          ? AnswerSource.officialStaff
-          : AnswerSource.compiledMembers;
+    if (affiliateCreator) {
+      await _client
+          .from('profiles')
+          .update({
+            'affiliated_church_id': churchId,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', session.userId);
+    }
 
-      return MatchProfile(
-        id: row['id'] as String,
-        name: row['name'] as String,
-        kind: MatchKind.church,
-        subtitle: row['subtitle'] as String? ?? '',
-        bio: row['bio'] as String? ?? '',
-        answerSource: source,
-        answerDistributions: distributions,
-        affiliatedMemberCount:
-            source == AnswerSource.compiledMembers
-                ? (row['affiliated_member_count'] as num?)?.toInt()
-                : null,
-      );
-    }).toList();
+    final refreshed = await _client
+        .from('churches')
+        .select(
+          'id, name, subtitle, bio, verification_status, affiliated_member_count, '
+          'church_answers(source_type, question_id, option_index, answer_count)',
+        )
+        .eq('id', churchId)
+        .single();
+
+    return _mapChurchRow(refreshed);
+  }
+
+  @override
+  Future<List<MatchProfile>> fetchMatchProfiles() async {
+    final churches = await fetchChurches();
 
     final people = <MatchProfile>[];
     if (_client.auth.currentUser != null) {
@@ -382,7 +571,10 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       await _client.from('match_connections').insert({
         'user_id': session.userId,
         'target_kind': isChurch ? 'church' : 'person',
-        if (isChurch) 'target_church_id': profile.id else 'target_user_id': profile.id,
+        if (isChurch)
+          'target_church_id': profile.id
+        else
+          'target_user_id': profile.id,
         'status': isChurch ? 'saved' : 'sent',
       });
     } else {

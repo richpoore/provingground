@@ -253,5 +253,48 @@ void main() {
         expect(result.mutualMatch, closeTo(0.20, 0.001));
       },
     );
+
+    test(
+      'calculates both official staff and compiled member scores on the same church',
+      () {
+        final spiritualGifts = sampleQuestions.firstWhere(
+          (q) => q.id == 'spiritual_gifts',
+        );
+
+        final dualChurch = MatchProfile.church(
+          id: 'c_dual',
+          name: 'Dual Score Church',
+          subtitle: 'Austin, TX · Reformed',
+          bio: 'Bio',
+          verificationStatus: ChurchVerificationStatus.claimed,
+          affiliatedMemberCount: 4,
+          // Official staff matches user's exact belief (option 2 -> 100% raw -> 50% adjusted for n=1)
+          officialAnswerDistributions: const {
+            'spiritual_gifts': {2: 1.0},
+          },
+          // Compiled members are split 50% exact (2) and 50% acceptable (1) -> 90% raw -> 40% adjusted
+          compiledAnswerDistributions: const {
+            'spiritual_gifts': {2: 0.5, 1: 0.5},
+          },
+        );
+
+        final results = MatchingService.calculateProfileMatches(
+          questions: [spiritualGifts],
+          userResponses: const {
+            'spiritual_gifts': QuestionResponse(
+              myAnswerIndex: 2,
+              acceptableAnswerIndices: {1},
+              importance: QuestionImportance.essential,
+            ),
+          },
+          profiles: [dualChurch],
+        );
+
+        final result = results.single;
+        expect(result.hasDualChurchScores, isTrue);
+        expect(result.officialMatchesYou, closeTo(0.50, 0.001));
+        expect(result.compiledMatchesYou, closeTo(0.40, 0.001));
+      },
+    );
   });
 }

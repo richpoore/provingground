@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctrine_discovered/data/sample_questions.dart';
 import 'package:doctrine_discovered/main.dart';
+import 'package:doctrine_discovered/models/user_profile.dart';
 import 'package:doctrine_discovered/repositories/in_memory_doctrine_repository.dart';
 
 void main() {
@@ -261,5 +262,99 @@ void main() {
 
     expect(find.text('Church Governance'), findsOneWidget);
     expect(find.text('By augustine'), findsOneWidget);
+  });
+
+  testWidgets(
+    'gates question submission for members, lets users edit profile & add a church, and lets admins promote veterans',
+    (WidgetTester tester) async {
+      // 1. Regular member cannot see Contribute a Question yet (sees 0/10 progress).
+      final memberRepo = InMemoryDoctrineRepository(
+        initialRole: UserRole.member,
+      );
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: memberRepo));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'newuser@example.org',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Contribute a Question'), findsNothing);
+      expect(find.textContaining('0/10'), findsOneWidget);
+
+      // 2. Open Edit Profile & Church, add a new church, and save profile.
+      final profileBtn = find.text('Edit Profile & Church');
+      await tester.ensureVisible(profileBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(profileBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Profile & Church'), findsOneWidget);
+
+      final addChurchBtn = find.text('Add a New Church');
+      await tester.ensureVisible(addChurchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addChurchBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Church Name'),
+        'Trinity Bible Church',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Location & Tradition'),
+        'Austin, TX · Non-Denominational',
+      );
+
+      final submitChurchBtn = find.text('Add Church');
+      await tester.ensureVisible(submitChurchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitChurchBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trinity Bible Church'), findsOneWidget);
+    },
+  );
+
+  testWidgets('lets an admin promote a member to veteran in ProfileScreen', (
+    WidgetTester tester,
+  ) async {
+    final adminRepo = InMemoryDoctrineRepository(initialRole: UserRole.admin);
+    await tester.pumpWidget(DoctrineDiscoveredApp(repository: adminRepo));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'richpoore@gmail.com',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'grace alone',
+    );
+    await tester.tap(find.text('Log In'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Admin'), findsOneWidget);
+    expect(find.text('Contribute a Question'), findsOneWidget);
+
+    final adminProfileBtn = find.text('Edit Profile & Church');
+    await tester.ensureVisible(adminProfileBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(adminProfileBtn);
+    await tester.pumpAndSettle();
+
+    final promoteBtn = find.text('Promote Veteran');
+    await tester.ensureVisible(promoteBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(promoteBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Set Member'), findsOneWidget);
   });
 }

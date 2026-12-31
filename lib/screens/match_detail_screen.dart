@@ -201,38 +201,59 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
-                          Text(
-                            profile.bio,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Icon(
-                                profile.answerSource ==
-                                        AnswerSource.officialStaff
-                                    ? Icons.verified_outlined
-                                    : profile.answerSource ==
-                                          AnswerSource.compiledMembers
-                                    ? Icons.groups_outlined
-                                    : Icons.person_outline,
-                                size: 18,
+                          if (profile.bio.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            Text(
+                              profile.bio,
+                              style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onPrimaryContainer,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  '${profile.sourceLabel} — ${profile.answerSource.description}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          if (isChurch && profile.verificationStatus != null)
+                            Row(
+                              children: [
+                                Icon(
+                                  profile.verificationStatus ==
+                                          ChurchVerificationStatus.claimed
+                                      ? Icons.verified
+                                      : profile.verificationStatus ==
+                                            ChurchVerificationStatus
+                                                .communityVerified
+                                      ? Icons.verified_user_outlined
+                                      : Icons.hourglass_bottom_outlined,
+                                  size: 18,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${profile.verificationStatus!.badgeLabel} — ${profile.verificationStatus!.description}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color:
+                                          theme.colorScheme.onPrimaryContainer,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                const Icon(Icons.person_outline, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${profile.sourceLabel} — ${profile.answerSource.description}',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color:
+                                          theme.colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -246,12 +267,32 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _buildScoreBar(
-                            context: context,
-                            label: 'How well ${profile.name} matches you',
-                            value: result.matchesYou,
-                          ),
-                          if (result.youMatchThem != null) ...[
+                          if (result.hasDualChurchScores) ...[
+                            _buildScoreBar(
+                              context: context,
+                              label: 'Official Staff Match',
+                              value: result.officialMatchesYou!,
+                            ),
+                            const SizedBox(height: 14),
+                            _buildScoreBar(
+                              context: context,
+                              label:
+                                  'Compiled Members Match (${profile.affiliatedMemberCount ?? 0})',
+                              value: result.compiledMatchesYou!,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Showing both official staff answers and live member-compiled scores (confidence-adjusted).',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ] else if (result.youMatchThem != null) ...[
+                            _buildScoreBar(
+                              context: context,
+                              label: 'How well ${profile.name} matches you',
+                              value: result.matchesYou,
+                            ),
                             const SizedBox(height: 14),
                             _buildScoreBar(
                               context: context,
@@ -266,6 +307,15 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ),
                             ),
                           ] else ...[
+                            _buildScoreBar(
+                              context: context,
+                              label: isChurch && profile.hasOfficialAnswers
+                                  ? 'Official Staff Match'
+                                  : isChurch
+                                  ? 'Compiled Members Match (${profile.affiliatedMemberCount ?? 0})'
+                                  : 'How well ${profile.name} matches you',
+                              value: result.matchesYou,
+                            ),
                             const SizedBox(height: 10),
                             Text(
                               'Based on $sharedText (confidence-adjusted)',
@@ -317,7 +367,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   const SizedBox(height: 12),
                   if (result.comparisons.isEmpty)
                     Text(
-                      'No shared answered questions yet. Answer more questions to compare your views.',
+                      'No shared answered questions yet. Answer more questions (or affiliate members with this church) to compare views.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -328,6 +378,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                         question.options[comparison.userResponse.myAnswerIndex];
                     final sortedDistEntries =
                         comparison.targetDistribution.entries.toList()
+                          ..sort((a, b) => b.value.compareTo(a.value));
+                    final sortedCompiledEntries =
+                        comparison.compiledDistribution.entries.toList()
                           ..sort((a, b) => b.value.compareTo(a.value));
 
                     return Padding(
@@ -389,11 +442,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                profile.answerSource ==
-                                        AnswerSource.compiledMembers
-                                    ? 'Compiled church member views'
+                                isChurch && profile.hasOfficialAnswers
+                                    ? 'Official church staff view'
                                     : (isChurch
-                                          ? 'Official church staff view'
+                                          ? 'Compiled church member views'
                                           : '${profile.name}\'s view'),
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   fontWeight: FontWeight.bold,
@@ -407,8 +459,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                 final sharePercent = (entry.value * 100)
                                     .round();
                                 final showShare =
-                                    profile.answerSource ==
-                                    AnswerSource.compiledMembers;
+                                    isChurch && !profile.hasOfficialAnswers;
 
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
@@ -420,6 +471,30 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                   ),
                                 );
                               }),
+                              if (sortedCompiledEntries.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Compiled church member views',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                ...sortedCompiledEntries.map((entry) {
+                                  final optionText =
+                                      question.options[entry.key].text;
+                                  final sharePercent = (entry.value * 100)
+                                      .round();
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      '$sharePercent% — $optionText',
+                                      style: theme.textTheme.bodyMedium,
+                                    ),
+                                  );
+                                }),
+                              ],
                             ],
                           ),
                         ),

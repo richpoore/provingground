@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/question.dart';
+import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
 import 'login_screen.dart';
 import 'match_discovery_screen.dart';
+import 'profile_screen.dart';
 import 'question_engine_screen.dart';
 import 'submit_question_screen.dart';
 
@@ -22,8 +24,10 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
+  UserProfile? _profile;
   List<Question> _questions = const [];
   Map<String, QuestionResponse> _savedResponses = const {};
+  int _veteranThreshold = 10;
   bool _isLoading = true;
   String? _loadError;
 
@@ -41,16 +45,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
     try {
       final results = await Future.wait<dynamic>([
+        widget.repository.fetchCurrentProfile(),
         widget.repository.fetchQuestions(),
         widget.repository.fetchUserResponses(),
+        widget.repository.fetchVeteranThreshold(),
       ]);
       if (!mounted) return;
       setState(() {
-        _questions = results[0] as List<Question>;
-        _savedResponses = results[1] as Map<String, QuestionResponse>;
+        _profile = results[0] as UserProfile;
+        _questions = results[1] as List<Question>;
+        _savedResponses = results[2] as Map<String, QuestionResponse>;
+        _veteranThreshold = results[3] as int;
         _isLoading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _loadError = 'Could not load questions from the database.';
@@ -58,6 +66,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       });
     }
   }
+
+  String get _displayUsername => _profile?.username ?? widget.username;
 
   Future<void> _handleLogout() async {
     await widget.repository.signOut();
@@ -76,7 +86,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       MaterialPageRoute<void>(
         builder: (context) => QuestionEngineScreen(
           repository: widget.repository,
-          username: widget.username,
+          username: _displayUsername,
           questions: _questions,
           initialResponses: _savedResponses,
         ),
@@ -93,12 +103,24 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       MaterialPageRoute<void>(
         builder: (context) => MatchDiscoveryScreen(
           repository: widget.repository,
-          username: widget.username,
+          username: _displayUsername,
           questions: _questions,
           userResponses: _savedResponses,
         ),
       ),
     );
+  }
+
+  Future<void> _openProfile() async {
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (context) => ProfileScreen(repository: widget.repository),
+      ),
+    );
+    if (updated == true && mounted) {
+      await _loadData();
+    }
   }
 
   Future<void> _openSubmitQuestion() async {
@@ -107,7 +129,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       MaterialPageRoute<bool>(
         builder: (context) => SubmitQuestionScreen(
           repository: widget.repository,
-          username: widget.username,
+          username: _displayUsername,
         ),
       ),
     );
@@ -121,11 +143,19 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final theme = Theme.of(context);
     final questionCount = _questions.length;
     final answeredCount = _savedResponses.length;
+    final role = _profile?.role ?? UserRole.member;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Doctrine Discovered'),
         centerTitle: true,
+        actions: [
+          IconButton(
+            tooltip: 'My Profile & Church',
+            onPressed: _openProfile,
+            icon: const Icon(Icons.account_circle_outlined),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
@@ -144,12 +174,29 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Welcome, ${widget.username}!',
+                    'Welcome, $_displayUsername!',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (_profile != null) ...[
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Chip(
+                        visualDensity: VisualDensity.compact,
+                        avatar: Icon(
+                          role.isAdmin
+                              ? Icons.shield_outlined
+                              : role.canSubmitQuestions
+                              ? Icons.workspace_premium
+                              : Icons.person_outline,
+                          size: 16,
+                        ),
+                        label: Text(role.displayName),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Text(
                     'You are signed in and ready to begin your theological discovery journey.',
@@ -158,7 +205,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 24),
                   if (_isLoading)
                     const Center(
                       child: Padding(
@@ -240,10 +287,28 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             ],
                             const SizedBox(height: 10),
                             OutlinedButton.icon(
-                              onPressed: _openSubmitQuestion,
-                              icon: const Icon(Icons.add_comment_outlined),
-                              label: const Text('Contribute a Question'),
+                              onPressed: _openProfile,
+                              icon: const Icon(Icons.church_outlined),
+                              label: const Text('Edit Profile & Church'),
                             ),
+                            const SizedBox(height: 10),
+                            if (role.canSubmitQuestions)
+                              OutlinedButton.icon(
+                                onPressed: _openSubmitQuestion,
+                                icon: const Icon(Icons.add_comment_outlined),
+                                label: const Text('Contribute a Question'),
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Answer $_veteranThreshold questions to unlock Veteran status and submit community questions ($answeredCount/$_veteranThreshold).',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

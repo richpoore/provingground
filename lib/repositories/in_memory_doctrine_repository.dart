@@ -2,6 +2,7 @@ import '../data/sample_matches.dart';
 import '../data/sample_questions.dart';
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/user_profile.dart';
 import 'doctrine_repository.dart';
 
 /// Fast, offline in-memory implementation of [DoctrineRepository] used by
@@ -10,16 +11,34 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   InMemoryDoctrineRepository({
     List<Question>? initialQuestions,
     List<MatchProfile>? initialProfiles,
+    UserRole initialRole = UserRole.veteran,
+    this.veteranThreshold = 10,
   }) : _questions = List<Question>.of(initialQuestions ?? sampleQuestions),
        _profiles = List<MatchProfile>.of(
          initialProfiles ?? sampleMatchProfiles,
-       );
+       ),
+       _role = initialRole;
 
   final List<Question> _questions;
   final List<MatchProfile> _profiles;
   final Map<String, QuestionResponse> _responses = {};
   final Set<String> _connectedIds = {};
+  final int veteranThreshold;
+
   AuthUserSession? _session;
+  UserRole _role;
+  String _subtitle = '';
+  String _bio = '';
+  bool _isDiscoverable = true;
+  String? _affiliatedChurchId;
+
+  final List<ManagedUserRole> _managedUsers = [
+    const ManagedUserRole(
+      userId: 'person_hannah',
+      username: 'Hannah M.',
+      role: UserRole.member,
+    ),
+  ];
 
   @override
   AuthUserSession? get currentSession => _session;
@@ -64,6 +83,67 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   }
 
   @override
+  Future<UserProfile> fetchCurrentProfile() async {
+    final session = _session;
+    if (session == null) throw StateError('Not signed in.');
+    return UserProfile(
+      id: session.userId,
+      username: session.username,
+      email: session.email,
+      subtitle: _subtitle,
+      bio: _bio,
+      isDiscoverable: _isDiscoverable,
+      role: _role,
+      affiliatedChurchId: _affiliatedChurchId,
+    );
+  }
+
+  @override
+  Future<UserProfile> updateCurrentProfile({
+    required String username,
+    required String subtitle,
+    required String bio,
+    required bool isDiscoverable,
+    String? affiliatedChurchId,
+  }) async {
+    final session = _session;
+    if (session == null) throw StateError('Not signed in.');
+    _session = AuthUserSession(
+      userId: session.userId,
+      username: username.trim(),
+      email: session.email,
+    );
+    _subtitle = subtitle.trim();
+    _bio = bio.trim();
+    _isDiscoverable = isDiscoverable;
+    _affiliatedChurchId = affiliatedChurchId;
+    return fetchCurrentProfile();
+  }
+
+  @override
+  Future<int> fetchVeteranThreshold() async => veteranThreshold;
+
+  @override
+  Future<List<ManagedUserRole>> fetchManageableUsers() async =>
+      List<ManagedUserRole>.unmodifiable(_managedUsers);
+
+  @override
+  Future<void> setUserRole({
+    required String targetUserId,
+    required UserRole role,
+  }) async {
+    final idx = _managedUsers.indexWhere((u) => u.userId == targetUserId);
+    if (idx != -1) {
+      final existing = _managedUsers[idx];
+      _managedUsers[idx] = ManagedUserRole(
+        userId: existing.userId,
+        username: existing.username,
+        role: role,
+      );
+    }
+  }
+
+  @override
   Future<List<Question>> fetchQuestions() async =>
       List<Question>.unmodifiable(_questions);
 
@@ -73,6 +153,9 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     required String prompt,
     required List<String> optionTexts,
   }) async {
+    if (!_role.canSubmitQuestions) {
+      throw StateError('Veteran or Admin privileges required.');
+    }
     final question = Question(
       id: 'community_${DateTime.now().microsecondsSinceEpoch}',
       topic: topic.trim(),
@@ -98,6 +181,44 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     _responses
       ..clear()
       ..addAll(responses);
+    if (_role == UserRole.member && _responses.length >= veteranThreshold) {
+      _role = UserRole.veteran;
+    }
+  }
+
+  @override
+  Future<List<MatchProfile>> fetchChurches() async => _profiles
+      .where((p) => p.kind == MatchKind.church)
+      .toList(growable: false);
+
+  @override
+  Future<MatchProfile> createChurch({
+    required String name,
+    required String subtitle,
+    required String bio,
+    required bool affiliateCreator,
+  }) async {
+    final compiledDist = affiliateCreator
+        ? <String, Map<int, double>>{
+            for (final entry in _responses.entries)
+              entry.key: {entry.value.myAnswerIndex: 1.0},
+          }
+        : const <String, Map<int, double>>{};
+
+    final church = MatchProfile.church(
+      id: 'church_${DateTime.now().microsecondsSinceEpoch}',
+      name: name.trim(),
+      subtitle: subtitle.trim(),
+      bio: bio.trim(),
+      verificationStatus: ChurchVerificationStatus.unverified,
+      affiliatedMemberCount: affiliateCreator ? 1 : 0,
+      compiledAnswerDistributions: compiledDist,
+    );
+    _profiles.add(church);
+    if (affiliateCreator) {
+      _affiliatedChurchId = church.id;
+    }
+    return church;
   }
 
   @override

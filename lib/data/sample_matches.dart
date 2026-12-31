@@ -12,8 +12,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     name: 'Grace Covenant Church',
     kind: MatchKind.church,
     subtitle: 'Austin, TX · Reformed',
-    bio:
-        'A confessional Reformed congregation focused on expository preaching, historic hymns, and covenant community.',
+    bio: 'A confessional Reformed congregation focused on expository preaching, historic hymns, and covenant community.',
     answerSource: AnswerSource.officialStaff,
     answers: const {
       'authority': 0,
@@ -28,8 +27,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     name: 'St. Augustine Parish',
     kind: MatchKind.church,
     subtitle: 'Austin, TX · Catholic',
-    bio:
-        'Historic liturgical parish rooted in Scripture, Sacred Tradition, and weekly Eucharist.',
+    bio: 'Historic liturgical parish rooted in Scripture, Sacred Tradition, and weekly Eucharist.',
     answerSource: AnswerSource.officialStaff,
     answers: const {
       'authority': 1,
@@ -43,8 +41,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'church_new_hope',
     name: 'New Hope Community Fellowship',
     subtitle: 'Round Rock, TX · Non-Denominational',
-    bio:
-        'A welcoming local church with Bible-centered teaching, contemporary worship, and active neighborhood groups.',
+    bio: 'A welcoming local church with Bible-centered teaching, contemporary worship, and active neighborhood groups.',
     memberAnswers: const [
       {
         'authority': 2,
@@ -80,8 +77,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'church_redeemer_lutheran',
     name: 'Redeemer Lutheran Church',
     subtitle: 'Cedar Park, TX · Lutheran',
-    bio:
-        'Word-and-sacrament congregation celebrating historic liturgy, Law & Gospel preaching, and community service.',
+    bio: 'Word-and-sacrament congregation celebrating historic liturgy, Law & Gospel preaching, and community service.',
     memberAnswers: const [
       {
         'authority': 0,
@@ -112,8 +108,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'person_hannah',
     name: 'Hannah M.',
     subtitle: 'Austin, TX · Enjoys church history & coffee',
-    bio:
-        'Reading through Augustine and the Reformers this year. Strong convictions on Scripture & baptism, always glad to talk theology!',
+    bio: 'Reading through Augustine and the Reformers this year. Strong convictions on Scripture & baptism, always glad to talk theology!',
     responses: const {
       'authority': QuestionResponse(
         myAnswerIndex: 0,
@@ -144,8 +139,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'person_thomas',
     name: 'Thomas K.',
     subtitle: 'San Antonio, TX · Liturgy & Patristics',
-    bio:
-        'Passionate about early church fathers, liturgical renewal, and charitable ecumenical dialogue.',
+    bio: 'Passionate about early church fathers, liturgical renewal, and charitable ecumenical dialogue.',
     responses: const {
       'authority': QuestionResponse(
         myAnswerIndex: 1,
@@ -178,8 +172,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'person_caleb',
     name: 'Caleb R.',
     subtitle: 'Round Rock, TX · Small group leader',
-    bio:
-        'Searching for a solid Bible-teaching church after relocating—open to connecting with folks nearby.',
+    bio: 'Searching for a solid Bible-teaching church after relocating—open to connecting with folks nearby.',
     // Deliberately skips 'communion' to illustrate sparse shared-question overlap.
     responses: const {
       'authority': QuestionResponse(
@@ -208,8 +201,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     id: 'person_miriam',
     name: 'Miriam S.',
     subtitle: 'Austin, TX · Worship & prayer ministry',
-    bio:
-        'Loves expressive worship, Scripture study, and meeting thoughtful believers from different backgrounds.',
+    bio: 'Loves expressive worship, Scripture study, and meeting thoughtful believers from different backgrounds.',
     responses: const {
       'authority': QuestionResponse(
         myAnswerIndex: 2,

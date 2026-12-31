@@ -1,5 +1,6 @@
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/user_profile.dart';
 
 class AuthUserSession {
   const AuthUserSession({
@@ -45,6 +46,25 @@ abstract class DoctrineRepository {
 
   Future<void> signOut();
 
+  Future<UserProfile> fetchCurrentProfile();
+
+  Future<UserProfile> updateCurrentProfile({
+    required String username,
+    required String subtitle,
+    required String bio,
+    required bool isDiscoverable,
+    String? affiliatedChurchId,
+  });
+
+  Future<int> fetchVeteranThreshold();
+
+  Future<List<ManagedUserRole>> fetchManageableUsers();
+
+  Future<void> setUserRole({
+    required String targetUserId,
+    required UserRole role,
+  });
+
   Future<List<Question>> fetchQuestions();
 
   Future<Question> submitQuestion({
@@ -58,6 +78,15 @@ abstract class DoctrineRepository {
   Future<void> saveUserResponses(
     Map<String, QuestionResponse> responses, {
     required List<String> allQuestionIds,
+  });
+
+  Future<List<MatchProfile>> fetchChurches();
+
+  Future<MatchProfile> createChurch({
+    required String name,
+    required String subtitle,
+    required String bio,
+    required bool affiliateCreator,
   });
 
   Future<List<MatchProfile>> fetchMatchProfiles();
