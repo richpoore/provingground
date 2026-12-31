@@ -1,5 +1,6 @@
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/question_feedback.dart';
 import '../models/user_profile.dart';
 
 class AuthUserSession {
@@ -84,6 +85,26 @@ abstract class DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+  });
+
+  Future<Question> updateQuestion({
+    required String questionId,
+    required String topic,
+    required String prompt,
+    required List<String> optionTexts,
+  });
+
+  Future<void> submitQuestionFeedback({
+    required String questionId,
+    required QuestionFeedbackCategory category,
+    required String comment,
+  });
+
+  Future<List<QuestionFeedback>> fetchAllQuestionFeedback();
+
+  Future<void> updateQuestionFeedbackStatus({
+    required int feedbackId,
+    required QuestionFeedbackStatus status,
   });
 
   Future<Map<String, QuestionResponse>> fetchUserResponses();

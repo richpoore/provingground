@@ -2,6 +2,7 @@ import '../data/sample_matches.dart';
 import '../data/sample_questions.dart';
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/question_feedback.dart';
 import '../models/user_profile.dart';
 import 'doctrine_repository.dart';
 
@@ -23,6 +24,8 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   final List<MatchProfile> _profiles;
   final Map<String, QuestionResponse> _responses = {};
   final Set<String> _connectedIds = {};
+  final List<QuestionFeedback> _feedback = [];
+  int _nextFeedbackId = 1;
   final int veteranThreshold;
 
   AuthUserSession? _session;
@@ -209,6 +212,77 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     );
     _questions.add(question);
     return question;
+  }
+
+  @override
+  Future<Question> updateQuestion({
+    required String questionId,
+    required String topic,
+    required String prompt,
+    required List<String> optionTexts,
+  }) async {
+    if (!_role.isAdmin) {
+      throw StateError('Admin privileges required.');
+    }
+    final idx = _questions.indexWhere((q) => q.id == questionId);
+    if (idx == -1) {
+      throw StateError('Question not found.');
+    }
+    final existing = _questions[idx];
+    final updatedOptions = <AnswerOption>[
+      for (var i = 0; i < optionTexts.length; i++)
+        AnswerOption(
+          text: optionTexts[i].trim(),
+          weights: i < existing.options.length
+              ? existing.options[i].weights
+              : const {},
+        ),
+    ];
+    final updated = Question(
+      id: existing.id,
+      topic: topic.trim(),
+      prompt: prompt.trim(),
+      submittedBy: existing.submittedBy,
+      options: updatedOptions,
+    );
+    _questions[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> submitQuestionFeedback({
+    required String questionId,
+    required QuestionFeedbackCategory category,
+    required String comment,
+  }) async {
+    _feedback.insert(
+      0,
+      QuestionFeedback(
+        id: _nextFeedbackId++,
+        questionId: questionId,
+        userId: _session?.userId ?? 'local_user',
+        username: _session?.username ?? 'member',
+        category: category,
+        comment: comment.trim(),
+        status: QuestionFeedbackStatus.open,
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<List<QuestionFeedback>> fetchAllQuestionFeedback() async =>
+      List<QuestionFeedback>.unmodifiable(_feedback);
+
+  @override
+  Future<void> updateQuestionFeedbackStatus({
+    required int feedbackId,
+    required QuestionFeedbackStatus status,
+  }) async {
+    final idx = _feedback.indexWhere((f) => f.id == feedbackId);
+    if (idx != -1) {
+      _feedback[idx] = _feedback[idx].copyWith(status: status);
+    }
   }
 
   @override

@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/question.dart';
+import '../models/question_feedback.dart';
 import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
+import 'admin_feedback_screen.dart';
 import 'login_screen.dart';
 import 'match_discovery_screen.dart';
 import 'profile_screen.dart';
@@ -28,6 +30,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   List<Question> _questions = const [];
   Map<String, QuestionResponse> _savedResponses = const {};
   int _veteranThreshold = 10;
+  int _openFeedbackCount = 0;
   bool _isLoading = true;
   String? _loadError;
 
@@ -50,12 +53,21 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         widget.repository.fetchUserResponses(),
         widget.repository.fetchVeteranThreshold(),
       ]);
+      final profile = results[0] as UserProfile;
+      var openFeedback = 0;
+      if (profile.role.isAdmin) {
+        final allFeedback = await widget.repository.fetchAllQuestionFeedback();
+        openFeedback = allFeedback
+            .where((f) => f.status == QuestionFeedbackStatus.open)
+            .length;
+      }
       if (!mounted) return;
       setState(() {
-        _profile = results[0] as UserProfile;
+        _profile = profile;
         _questions = results[1] as List<Question>;
         _savedResponses = results[2] as Map<String, QuestionResponse>;
         _veteranThreshold = results[3] as int;
+        _openFeedbackCount = openFeedback;
         _isLoading = false;
       });
     } catch (_) {
@@ -134,6 +146,21 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       ),
     );
     if (added == true && mounted) {
+      await _loadData();
+    }
+  }
+
+  Future<void> _openAdminFeedback() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => AdminFeedbackScreen(
+          repository: widget.repository,
+          username: _displayUsername,
+        ),
+      ),
+    );
+    if (mounted) {
       await _loadData();
     }
   }
@@ -309,6 +336,18 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                                   ),
                                 ),
                               ),
+                            if (role.isAdmin) ...[
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: _openAdminFeedback,
+                                icon: const Icon(Icons.rate_review_outlined),
+                                label: Text(
+                                  _openFeedbackCount > 0
+                                      ? 'Admin: Feedback & Questions ($_openFeedbackCount open)'
+                                      : 'Admin: Feedback & Questions',
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

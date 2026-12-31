@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/question.dart';
 import '../repositories/doctrine_repository.dart';
 
 class SubmitQuestionScreen extends StatefulWidget {
@@ -7,10 +8,14 @@ class SubmitQuestionScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.username,
+    this.initialQuestion,
   });
 
   final DoctrineRepository repository;
   final String username;
+
+  /// When provided (Admin only), opens this screen in Edit mode.
+  final Question? initialQuestion;
 
   @override
   State<SubmitQuestionScreen> createState() => _SubmitQuestionScreenState();
@@ -23,13 +28,29 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _topicController = TextEditingController();
   final _promptController = TextEditingController();
-  final List<TextEditingController> _optionControllers = [
-    TextEditingController(),
-    TextEditingController(),
-    TextEditingController(),
-  ];
+  final List<TextEditingController> _optionControllers = [];
 
   bool _isSubmitting = false;
+
+  bool get _isEditing => widget.initialQuestion != null;
+  int get _lockedOptionCount => widget.initialQuestion?.options.length ?? 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.initialQuestion;
+    if (existing != null) {
+      _topicController.text = existing.topic;
+      _promptController.text = existing.prompt;
+      for (final option in existing.options) {
+        _optionControllers.add(TextEditingController(text: option.text));
+      }
+    } else {
+      for (var i = 0; i < 3; i++) {
+        _optionControllers.add(TextEditingController());
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -50,6 +71,7 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
 
   void _removeOption(int index) {
     if (_optionControllers.length <= _minOptions) return;
+    if (_isEditing && index < _lockedOptionCount) return;
     setState(() {
       final removed = _optionControllers.removeAt(index);
       removed.dispose();
@@ -66,20 +88,34 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
     });
 
     try {
-      final question = await widget.repository.submitQuestion(
-        topic: _topicController.text.trim(),
-        prompt: _promptController.text.trim(),
-        optionTexts: [
-          for (final controller in _optionControllers) controller.text.trim(),
-        ],
-      );
+      final optionTexts = [
+        for (final controller in _optionControllers) controller.text.trim(),
+      ];
+
+      final Question saved;
+      if (_isEditing) {
+        saved = await widget.repository.updateQuestion(
+          questionId: widget.initialQuestion!.id,
+          topic: _topicController.text.trim(),
+          prompt: _promptController.text.trim(),
+          optionTexts: optionTexts,
+        );
+      } else {
+        saved = await widget.repository.submitQuestion(
+          topic: _topicController.text.trim(),
+          prompt: _promptController.text.trim(),
+          optionTexts: optionTexts,
+        );
+      }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Added "${question.topic}" to the live question pool!',
+            _isEditing
+                ? 'Updated "${saved.topic}"!'
+                : 'Added "${saved.topic}" to the live question pool!',
           ),
         ),
       );
@@ -90,8 +126,12 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
         _isSubmitting = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not save your question. Please try again.'),
+        SnackBar(
+          content: Text(
+            _isEditing
+                ? 'Could not update this question. Admin privileges are required.'
+                : 'Could not save your question. Please try again.',
+          ),
         ),
       );
     }
@@ -103,7 +143,7 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Contribute a Question'),
+        title: Text(_isEditing ? 'Edit Question' : 'Contribute a Question'),
         centerTitle: true,
       ),
       body: SafeArea(
@@ -118,14 +158,18 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Veteran Question Submission',
+                      _isEditing
+                          ? 'Admin Question Editor'
+                          : 'Veteran Question Submission',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Write clear, respectful, neutral answer choices so believers across traditions feel represented.',
+                      _isEditing
+                          ? 'Polish wording clearly and neutrally. Existing options stay in place so past user answers remain aligned; you may also add new options.'
+                          : 'Write clear, respectful, neutral answer choices so believers across traditions feel represented.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -204,7 +248,8 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
                                 },
                               ),
                             ),
-                            if (_optionControllers.length > _minOptions)
+                            if (_optionControllers.length > _minOptions &&
+                                (!_isEditing || i >= _lockedOptionCount))
                               IconButton(
                                 tooltip: 'Remove option',
                                 onPressed: _isSubmitting
@@ -223,9 +268,13 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
                         foregroundColor: theme.colorScheme.onPrimary,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                      icon: const Icon(Icons.publish_outlined),
+                      icon: Icon(
+                        _isEditing ? Icons.save_outlined : Icons.publish_outlined,
+                      ),
                       label: Text(
-                        _isSubmitting ? 'Submitting...' : 'Submit Question',
+                        _isSubmitting
+                            ? (_isEditing ? 'Saving...' : 'Submitting...')
+                            : (_isEditing ? 'Save Question' : 'Submit Question'),
                       ),
                     ),
                   ],

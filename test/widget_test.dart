@@ -450,4 +450,103 @@ void main() {
 
     expect(find.text('Set Member'), findsOneWidget);
   });
+
+  testWidgets(
+    'allows flagging a question with feedback and lets an admin edit the question and resolve feedback',
+    (WidgetTester tester) async {
+      final adminRepo = InMemoryDoctrineRepository(initialRole: UserRole.admin);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: adminRepo));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'richpoore@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      // 1. Open Question Engine and flag Question 1 as Leading / Away from the Faith.
+      await tester.tap(find.text('Start Question Engine'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Feedback / Flag'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Question Feedback & Flagging'), findsOneWidget);
+      await tester.tap(find.text('Leading / Away from the Faith'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Details / Suggested Wording (optional)',
+        ),
+        'Please clarify historic tradition vs. Scripture.',
+      );
+
+      final submitFeedbackBtn = find.text('Submit Feedback');
+      await tester.ensureVisible(submitFeedbackBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitFeedbackBtn);
+      await tester.pumpAndSettle();
+
+      // Go back to WelcomeScreen and verify the open feedback counter updates.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final adminFeedbackBtn = find.text(
+        'Admin: Feedback & Questions (1 open)',
+      );
+      expect(adminFeedbackBtn, findsOneWidget);
+
+      await tester.ensureVisible(adminFeedbackBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(adminFeedbackBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Leading / Away from the Faith'), findsOneWidget);
+      expect(
+        find.text('Please clarify historic tradition vs. Scripture.'),
+        findsOneWidget,
+      );
+
+      // 2. Edit the flagged question directly from the feedback card.
+      await tester.tap(find.text('Edit Question'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Admin Question Editor'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Question Prompt'),
+        'How do Scripture and historic Church tradition relate in your view?',
+      );
+
+      final saveQuestionBtn = find.text('Save Question');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -500),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(saveQuestionBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(saveQuestionBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'How do Scripture and historic Church tradition relate in your view?',
+        ),
+        findsOneWidget,
+      );
+
+      // 3. Resolve the feedback item and confirm the Open queue clears.
+      await tester.tap(find.text('Resolve'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No open question feedback right now.'), findsOneWidget);
+    },
+  );
 }

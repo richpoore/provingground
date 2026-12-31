@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/question_feedback.dart';
 import '../models/user_profile.dart';
 import 'doctrine_repository.dart';
 
@@ -375,6 +376,120 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         for (final text in optionTexts) AnswerOption(text: text.trim()),
       ],
     );
+  }
+
+  @override
+  Future<Question> updateQuestion({
+    required String questionId,
+    required String topic,
+    required String prompt,
+    required List<String> optionTexts,
+  }) async {
+    final trimmedTopic = topic.trim();
+    final trimmedPrompt = prompt.trim();
+
+    await _client
+        .from('questions')
+        .update({
+          'topic': trimmedTopic,
+          'prompt': trimmedPrompt,
+        })
+        .eq('id', questionId);
+
+    final existingOptionRows = await _client
+        .from('question_options')
+        .select('option_index')
+        .eq('question_id', questionId);
+
+    final existingIndices = (existingOptionRows as List<dynamic>)
+        .map((r) => ((r as Map<String, dynamic>)['option_index'] as num).toInt())
+        .toSet();
+
+    for (var i = 0; i < optionTexts.length; i++) {
+      final text = optionTexts[i].trim();
+      if (existingIndices.contains(i)) {
+        await _client
+            .from('question_options')
+            .update({'option_text': text})
+            .eq('question_id', questionId)
+            .eq('option_index', i);
+      } else {
+        await _client.from('question_options').insert({
+          'question_id': questionId,
+          'option_index': i,
+          'option_text': text,
+          'tradition_weights': const <String, int>{},
+        });
+      }
+    }
+
+    final refreshed = await fetchQuestions();
+    return refreshed.firstWhere((q) => q.id == questionId);
+  }
+
+  @override
+  Future<void> submitQuestionFeedback({
+    required String questionId,
+    required QuestionFeedbackCategory category,
+    required String comment,
+  }) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) {
+      throw StateError('You must be signed in to submit feedback.');
+    }
+
+    await _client.from('question_feedback').insert({
+      'question_id': questionId,
+      'user_id': session.userId,
+      'username': session.username,
+      'category': category.dbValue,
+      'comment': comment.trim(),
+      'status': 'open',
+    });
+  }
+
+  @override
+  Future<List<QuestionFeedback>> fetchAllQuestionFeedback() async {
+    final rows = await _client
+        .from('question_feedback')
+        .select(
+          'id, question_id, user_id, username, category, comment, status, created_at',
+        )
+        .order('created_at', ascending: false);
+
+    return (rows as List<dynamic>).map((raw) {
+      final row = raw as Map<String, dynamic>;
+      return QuestionFeedback(
+        id: (row['id'] as num).toInt(),
+        questionId: row['question_id'] as String,
+        userId: row['user_id'] as String,
+        username: row['username'] as String? ?? 'Unknown',
+        category: QuestionFeedbackCategory.fromDb(row['category'] as String?),
+        comment: row['comment'] as String? ?? '',
+        status: QuestionFeedbackStatus.fromDb(row['status'] as String?),
+        createdAt:
+            DateTime.tryParse(row['created_at'] as String? ?? '') ??
+            DateTime.now(),
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> updateQuestionFeedbackStatus({
+    required int feedbackId,
+    required QuestionFeedbackStatus status,
+  }) async {
+    final session = _currentSession ?? await restoreSession();
+    final isOpen = status == QuestionFeedbackStatus.open;
+
+    await _client
+        .from('question_feedback')
+        .update({
+          'status': status.dbValue,
+          'resolved_at': isOpen ? null : DateTime.now().toUtc().toIso8601String(),
+          'resolved_by': isOpen ? null : session?.userId,
+        })
+        .eq('id', feedbackId);
   }
 
   @override
