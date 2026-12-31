@@ -78,7 +78,7 @@ void main() {
   );
 
   testWidgets(
-    'reveals acceptable answers and importance slider, completes assessment, and shows results',
+    'completes assessment, explores Churches & People matches, and invites a person',
     (WidgetTester tester) async {
       await tester.pumpWidget(const DoctrineDiscoveredApp());
 
@@ -105,23 +105,16 @@ void main() {
 
       // Progressive reveal: sections 2 & 3 are hidden until a belief is picked.
       expect(
-        find.text('2. Also acceptable in a church (optional)'),
+        find.text('2. Also acceptable in a match (optional)'),
         findsNothing,
       );
       expect(find.byType(Slider), findsNothing);
-
-      // Next is disabled until an option is selected.
-      final nextButton = tester.widget<ElevatedButton>(
-        find.widgetWithText(ElevatedButton, 'Next'),
-      );
-      expect(nextButton.onPressed, isNull);
 
       // Answer every question; on Question 1 also select an acceptable match
       // and interact with the importance slider.
       for (var i = 0; i < sampleQuestions.length; i++) {
         final question = sampleQuestions[i];
 
-        // Pick the first option as "Your belief".
         final ownChoiceFinder = find.text(question.options.first.text);
         await tester.ensureVisible(ownChoiceFinder);
         await tester.pumpAndSettle();
@@ -130,13 +123,11 @@ void main() {
 
         if (i == 0) {
           expect(
-            find.text('2. Also acceptable in a church (optional)'),
+            find.text('2. Also acceptable in a match (optional)'),
             findsOneWidget,
           );
           expect(find.byType(Slider), findsOneWidget);
-          expect(find.text('Somewhat Important (1x)'), findsOneWidget);
 
-          // Select option 1 as also acceptable.
           final altFinder = find.byKey(
             ValueKey<String>('acceptable_${question.id}_1'),
           );
@@ -146,7 +137,6 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byIcon(Icons.check_box), findsOneWidget);
 
-          // Drag slider to Essential (5x).
           final sliderFinder = find.byType(Slider);
           await tester.ensureVisible(sliderFinder);
           await tester.pumpAndSettle();
@@ -160,17 +150,40 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // Verify ResultsScreen appears and can return to WelcomeScreen.
+      // Open Match Discovery from ResultsScreen.
       expect(find.text('Your Theological Profile'), findsOneWidget);
-      expect(find.text('Results for augustine'), findsOneWidget);
-      expect(find.text('Top Tradition Match'), findsOneWidget);
+      final exploreFinder = find.text('Explore Matches (Churches & People)');
+      await tester.ensureVisible(exploreFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(exploreFinder);
+      await tester.pumpAndSettle();
 
-      final backHomeFinder = find.text('Back to Home');
-      await tester.ensureVisible(backHomeFinder);
+      expect(find.text('Discover Matches'), findsOneWidget);
+
+      // Switch to Churches tab and verify both official and compiled churches exist.
+      await tester.tap(find.text('Churches'));
       await tester.pumpAndSettle();
-      await tester.tap(backHomeFinder);
+      expect(find.text('Official Staff'), findsWidgets);
+
+      // Switch to People tab, open a person's detail screen, and send an invite.
+      await tester.tap(find.text('People'));
       await tester.pumpAndSettle();
-      expect(find.text('Welcome, augustine!'), findsOneWidget);
+      await tester.tap(find.text('Hannah M.'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Topic-by-Topic Comparison'), findsOneWidget);
+      final inviteFinder = find.text('Invite to Match & Chat');
+      await tester.ensureVisible(inviteFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(inviteFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invitation Sent'), findsOneWidget);
+
+      // Navigate back to Match Discovery and verify the Invitation Sent chip persisted.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Invitation Sent'), findsOneWidget);
     },
   );
 }

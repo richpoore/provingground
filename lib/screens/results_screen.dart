@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/question.dart';
 import '../services/matching_service.dart';
+import 'match_discovery_screen.dart';
 import 'question_engine_screen.dart';
 
 class ResultsScreen extends StatelessWidget {
@@ -10,11 +11,13 @@ class ResultsScreen extends StatelessWidget {
     required this.username,
     required this.matches,
     required this.questions,
+    required this.userResponses,
   });
 
   final String username;
   final List<TraditionMatch> matches;
   final List<Question> questions;
+  final Map<String, QuestionResponse> userResponses;
 
   void _retakeAssessment(BuildContext context) {
     Navigator.pushReplacement(
@@ -28,10 +31,15 @@ class ResultsScreen extends StatelessWidget {
     );
   }
 
-  void _showMilestone3Notice(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Local Church Discovery is coming in Milestone 3!'),
+  void _openMatchDiscovery(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => MatchDiscoveryScreen(
+          username: username,
+          questions: questions,
+          userResponses: userResponses,
+        ),
       ),
     );
   }
@@ -181,22 +189,27 @@ class ResultsScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Up Next: Milestone 3',
+                            'Ready to Connect?',
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Soon you\'ll be able to explore local churches aligned with your ${topMatch.tradition.displayName} profile.',
+                            'Explore churches (official staff & compiled member scores) and people who match your theological answers.',
                             style: theme.textTheme.bodyMedium,
                           ),
-                          const SizedBox(height: 12),
-                          OutlinedButton.icon(
-                            onPressed: () => _showMilestone3Notice(context),
-                            icon: const Icon(Icons.location_on_outlined),
+                          const SizedBox(height: 14),
+                          ElevatedButton.icon(
+                            onPressed: () => _openMatchDiscovery(context),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: theme.colorScheme.primary,
+                              foregroundColor: theme.colorScheme.onPrimary,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            icon: const Icon(Icons.explore_outlined),
                             label: const Text(
-                              'Find Matching Churches (Coming Soon)',
+                              'Explore Matches (Churches & People)',
                             ),
                           ),
                         ],
@@ -215,12 +228,8 @@ class ResultsScreen extends StatelessWidget {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: ElevatedButton.icon(
+                        child: OutlinedButton.icon(
                           onPressed: () => Navigator.pop(context),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: theme.colorScheme.primary,
-                            foregroundColor: theme.colorScheme.onPrimary,
-                          ),
                           icon: const Icon(Icons.home_outlined),
                           label: const Text('Back to Home'),
                         ),

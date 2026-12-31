@@ -96,6 +96,9 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
             username: widget.username,
             matches: matches,
             questions: widget.questions,
+            userResponses: Map<String, QuestionResponse>.unmodifiable(
+              _responses,
+            ),
           ),
         ),
       );

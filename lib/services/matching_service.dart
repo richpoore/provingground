@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../models/match_profile.dart';
 import '../models/question.dart';
 
 class TraditionMatch {
@@ -14,6 +15,49 @@ class TraditionMatch {
 
   /// Match share normalized between 0.0 and 1.0.
   final double percentage;
+}
+
+class QuestionComparison {
+  const QuestionComparison({
+    required this.question,
+    required this.userResponse,
+    required this.targetDistribution,
+    required this.compatibility,
+  });
+
+  final Question question;
+  final QuestionResponse userResponse;
+  final Map<int, double> targetDistribution;
+
+  /// Compatibility on this specific question (0.0 to 1.0).
+  final double compatibility;
+
+  /// Returns the option index with the highest share in [targetDistribution].
+  int? get primaryTargetOptionIndex {
+    if (targetDistribution.isEmpty) return null;
+    MapEntry<int, double>? best;
+    for (final entry in targetDistribution.entries) {
+      if (best == null || entry.value > best.value) {
+        best = entry;
+      }
+    }
+    return best?.key;
+  }
+}
+
+class ProfileMatchResult {
+  const ProfileMatchResult({
+    required this.profile,
+    required this.compatibility,
+    required this.comparisons,
+  });
+
+  final MatchProfile profile;
+
+  /// Overall importance-weighted compatibility score (0.0 to 1.0).
+  final double compatibility;
+
+  final List<QuestionComparison> comparisons;
 }
 
 class MatchingService {
@@ -84,5 +128,73 @@ class MatchingService {
     });
 
     return matches;
+  }
+
+  /// Calculates ranked compatibility scores against a list of [MatchProfile]s
+  /// (works identically for people, official church staff, and member-compiled
+  /// churches).
+  static List<ProfileMatchResult> calculateProfileMatches({
+    required List<Question> questions,
+    required Map<String, QuestionResponse> userResponses,
+    required List<MatchProfile> profiles,
+  }) {
+    final results = profiles.map((profile) {
+      var earnedPoints = 0.0;
+      var maxPoints = 0.0;
+      final comparisons = <QuestionComparison>[];
+
+      for (final question in questions) {
+        final response = userResponses[question.id];
+        final targetDist = profile.answerDistributions[question.id];
+        if (response == null || targetDist == null || targetDist.isEmpty) {
+          continue;
+        }
+
+        // Compute question compatibility across the target's answer shares:
+        // 100% credit for matching the user's own belief, 80% for acceptable
+        // alternatives, 0% otherwise.
+        var questionCompatibility = 0.0;
+        targetDist.forEach((optionIndex, share) {
+          if (optionIndex == response.myAnswerIndex) {
+            questionCompatibility += share * ownAnswerCredit;
+          } else if (response.acceptableAnswerIndices.contains(optionIndex)) {
+            questionCompatibility += share * acceptableAnswerCredit;
+          }
+        });
+        questionCompatibility = questionCompatibility.clamp(0.0, 1.0);
+
+        comparisons.add(
+          QuestionComparison(
+            question: question,
+            userResponse: response,
+            targetDistribution: targetDist,
+            compatibility: questionCompatibility,
+          ),
+        );
+
+        final multiplier = response.importance.multiplier;
+        if (multiplier > 0) {
+          earnedPoints += questionCompatibility * multiplier;
+          maxPoints += multiplier;
+        }
+      }
+
+      final overallCompatibility =
+          maxPoints == 0.0 ? 0.0 : earnedPoints / maxPoints;
+
+      return ProfileMatchResult(
+        profile: profile,
+        compatibility: overallCompatibility,
+        comparisons: comparisons,
+      );
+    }).toList();
+
+    results.sort((a, b) {
+      final scoreCompare = b.compatibility.compareTo(a.compatibility);
+      if (scoreCompare != 0) return scoreCompare;
+      return a.profile.name.compareTo(b.profile.name);
+    });
+
+    return results;
   }
 }
