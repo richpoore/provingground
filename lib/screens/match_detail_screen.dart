@@ -231,7 +231,15 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 title: const Text('Name'),
                 subtitle: Text(details.displayName),
               ),
-            if (details.locationLabel.isNotEmpty)
+            if (details.address.isNotEmpty || details.zipCode.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.home_outlined),
+                title: const Text('Address'),
+                subtitle: Text(details.formattedFullAddress),
+              )
+            else if (details.locationLabel.isNotEmpty)
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,

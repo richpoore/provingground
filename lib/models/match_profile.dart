@@ -121,13 +121,15 @@ class ChurchDetails {
 }
 
 /// Optional profile details shared by an individual member.
-/// [phone] and [socialLinks] are only populated when the member opted to make
-/// them public.
+/// [address], [zipCode], [city], [state], [phone], and [socialLinks] are only
+/// populated when the member opted to make them public.
 class PersonDetails {
   const PersonDetails({
     this.displayName = '',
+    this.address = '',
     this.city = '',
     this.state = '',
+    this.zipCode = '',
     this.denominationBackground = '',
     this.lookingFor = '',
     this.phone = '',
@@ -135,8 +137,10 @@ class PersonDetails {
   });
 
   final String displayName;
+  final String address;
   final String city;
   final String state;
+  final String zipCode;
   final String denominationBackground;
   final String lookingFor;
   final String phone;
@@ -148,10 +152,23 @@ class PersonDetails {
     return state;
   }
 
+  String get formattedFullAddress {
+    final cityStateZip = locationLabel.isNotEmpty && zipCode.isNotEmpty
+        ? '$locationLabel $zipCode'
+        : (locationLabel.isNotEmpty ? locationLabel : zipCode);
+    final parts = <String>[
+      if (address.isNotEmpty) address,
+      if (cityStateZip.isNotEmpty) cityStateZip,
+    ];
+    return parts.join('\n');
+  }
+
   bool get hasAnyInfo =>
       displayName.isNotEmpty ||
+      address.isNotEmpty ||
       city.isNotEmpty ||
       state.isNotEmpty ||
+      zipCode.isNotEmpty ||
       denominationBackground.isNotEmpty ||
       lookingFor.isNotEmpty ||
       phone.isNotEmpty ||

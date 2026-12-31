@@ -298,11 +298,18 @@ void main() {
 
       expect(find.text('My Profile & Church'), findsOneWidget);
 
-      // Scroll down to Church Affiliation section (below optional contact/social fields).
+      // Verify Name * and Email Address * are pre-populated and Home Address -> ZIP exist.
+      expect(find.widgetWithText(TextFormField, 'Name *'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextFormField, 'Email Address *'),
+        findsOneWidget,
+      );
+
+      // Scroll down to Church Affiliation section (below address & contact sections).
       final addChurchBtn = find.text('Add a New Church');
       await tester.drag(
         find.byType(SingleChildScrollView).last,
-        const Offset(0, -1200),
+        const Offset(0, -1800),
       );
       await tester.pumpAndSettle();
       await tester.ensureVisible(addChurchBtn);
@@ -440,7 +447,7 @@ void main() {
     final promoteBtn = find.text('Promote Veteran');
     await tester.drag(
       find.byType(SingleChildScrollView).last,
-      const Offset(0, -1400),
+      const Offset(0, -2200),
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(promoteBtn);

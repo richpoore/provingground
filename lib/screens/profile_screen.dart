@@ -21,8 +21,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
   final _displayNameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _addressController = TextEditingController();
   final _cityController = TextEditingController();
   final _stateController = TextEditingController();
+  final _zipController = TextEditingController();
   final _denominationController = TextEditingController();
   final _lookingForController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -40,6 +43,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _veteranThreshold = 10;
 
   bool _isDiscoverable = true;
+  bool _showLocationPublicly = false;
+  bool _showAddressPublicly = false;
   bool _showPhonePublicly = false;
   bool _showSocialLinksPublicly = false;
   String? _selectedChurchId;
@@ -58,8 +63,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _usernameController.dispose();
     _displayNameController.dispose();
+    _emailController.dispose();
+    _addressController.dispose();
     _cityController.dispose();
     _stateController.dispose();
+    _zipController.dispose();
     _denominationController.dispose();
     _lookingForController.dispose();
     _phoneController.dispose();
@@ -127,9 +135,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _managedUsers = managedUsers;
 
         _usernameController.text = profile.username;
-        _displayNameController.text = profile.displayName;
+        _displayNameController.text = profile.displayName.isNotEmpty
+            ? profile.displayName
+            : profile.username;
+        _emailController.text = profile.email;
+        _addressController.text = profile.address;
         _cityController.text = profile.city;
         _stateController.text = profile.state;
+        _zipController.text = profile.zipCode;
         _denominationController.text = profile.denominationBackground;
         _lookingForController.text = profile.lookingFor;
         _phoneController.text = profile.phone;
@@ -140,6 +153,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _subtitleController.text = profile.subtitle;
         _bioController.text = profile.bio;
         _isDiscoverable = profile.isDiscoverable;
+        _showLocationPublicly = profile.showLocationPublicly;
+        _showAddressPublicly = profile.showAddressPublicly;
         _showPhonePublicly = profile.showPhonePublicly;
         _showSocialLinksPublicly = profile.showSocialLinksPublicly;
         _selectedChurchId = profile.affiliatedChurchId;
@@ -167,6 +182,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     setState(() => _isSaving = true);
 
+    final previousEmail = _profile?.email.trim().toLowerCase() ?? '';
+    final submittedEmail = _emailController.text.trim();
+    final emailChanged =
+        submittedEmail.isNotEmpty &&
+        submittedEmail.toLowerCase() != previousEmail;
+
     try {
       final socialLinks = <String, String>{
         if (_websiteController.text.trim().isNotEmpty)
@@ -182,8 +203,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final updated = await widget.repository.updateCurrentProfile(
         username: _usernameController.text.trim(),
         displayName: _displayNameController.text.trim(),
+        email: submittedEmail,
+        address: _addressController.text.trim(),
         city: _cityController.text.trim(),
         state: _stateController.text.trim(),
+        zipCode: _zipController.text.trim(),
+        showLocationPublicly: _showLocationPublicly,
+        showAddressPublicly: _showAddressPublicly,
         denominationBackground: _denominationController.text.trim(),
         lookingFor: _lookingForController.text.trim(),
         phone: _phoneController.text.trim(),
@@ -203,7 +229,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile saved!')),
+        SnackBar(
+          content: Text(
+            emailChanged
+                ? 'Profile saved! Check your inbox to confirm your new email address.'
+                : 'Profile saved!',
+          ),
+        ),
       );
       Navigator.pop(context, true);
     } catch (error) {
@@ -506,49 +538,110 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                             ),
                           const SizedBox(height: 20),
+                          Text(
+                            'Basic Information',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Only Name and Email are required. Your email address is always kept private.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
                           TextFormField(
-                            controller: _usernameController,
+                            controller: _displayNameController,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              labelText: 'Username *',
-                              prefixIcon: Icon(Icons.alternate_email),
+                              labelText: 'Name *',
+                              hintText: 'e.g. Rich',
+                              prefixIcon: Icon(Icons.badge_outlined),
                             ),
                             validator: (value) {
-                              if (value == null || value.trim().length < 6) {
-                                return 'Username must be at least 6 characters.';
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter your name.';
                               }
                               return null;
                             },
                           ),
                           const SizedBox(height: 16),
                           TextFormField(
-                            controller: _displayNameController,
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
                             textInputAction: TextInputAction.next,
                             decoration: const InputDecoration(
-                              labelText: 'Display Name (optional)',
-                              hintText: 'e.g. Rich',
-                              prefixIcon: Icon(Icons.badge_outlined),
+                              labelText: 'Email Address *',
+                              prefixIcon: Icon(Icons.email_outlined),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().isEmpty) {
+                                return 'Please enter your email address.';
+                              }
+                              if (!value.contains('@') ||
+                                  !value.contains('.')) {
+                                return 'Please enter a valid email address.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _usernameController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Username (handle)',
+                              prefixIcon: Icon(Icons.alternate_email),
+                            ),
+                            validator: (value) {
+                              if (value == null || value.trim().length < 3) {
+                                return 'Username must be at least 3 characters.';
+                              }
+                              return null;
+                            },
+                          ),
+                          const Divider(height: 32),
+                          Text(
+                            'Address & Location (Optional)',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Used for future "matches near me" distance matching. Both location and address stay private unless you opt in below.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          // Strictly ordered: Home Address -> City -> State -> ZIP
+                          TextFormField(
+                            controller: _addressController,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.streetAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Home Address (optional)',
+                              hintText: 'e.g. 123 Main St',
+                              prefixIcon: Icon(Icons.home_outlined),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _cityController,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'City (optional)',
+                              hintText: 'e.g. San Antonio',
+                              prefixIcon: Icon(Icons.location_city_outlined),
                             ),
                           ),
                           const SizedBox(height: 16),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                flex: 2,
-                                child: TextFormField(
-                                  controller: _cityController,
-                                  textInputAction: TextInputAction.next,
-                                  decoration: const InputDecoration(
-                                    labelText: 'City (optional)',
-                                    hintText: 'e.g. San Antonio',
-                                    prefixIcon: Icon(
-                                      Icons.location_city_outlined,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
                               Expanded(
                                 child: TextFormField(
                                   controller: _stateController,
@@ -561,9 +654,69 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   ),
                                 ),
                               ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _zipController,
+                                  textInputAction: TextInputAction.next,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'ZIP Code (optional)',
+                                    hintText: 'e.g. 78205',
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 8),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showLocationPublicly,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      _showLocationPublicly = value;
+                                      if (!value) {
+                                        _showAddressPublicly = false;
+                                      }
+                                    });
+                                  },
+                            title: const Text(
+                              'Show location (City, State) publicly',
+                            ),
+                            subtitle: const Text(
+                              'When off, your city and state are hidden from other users.',
+                            ),
+                          ),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: _showAddressPublicly,
+                            onChanged: _isSaving
+                                ? null
+                                : (value) {
+                                    setState(() {
+                                      _showAddressPublicly = value;
+                                      if (value) {
+                                        _showLocationPublicly = true;
+                                      }
+                                    });
+                                  },
+                            title: const Text(
+                              'Show home address & ZIP publicly',
+                            ),
+                            subtitle: const Text(
+                              'When off, your street address and ZIP code are hidden from all other users.',
+                            ),
+                          ),
+                          const Divider(height: 32),
+                          Text(
+                            'About You (Optional)',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
                           TextFormField(
                             controller: _denominationController,
                             textInputAction: TextInputAction.next,

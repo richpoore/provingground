@@ -26,8 +26,12 @@ class UserProfile {
     required this.username,
     required this.email,
     this.displayName = '',
+    this.address = '',
     this.city = '',
     this.state = '',
+    this.zipCode = '',
+    this.showLocationPublicly = false,
+    this.showAddressPublicly = false,
     this.denominationBackground = '',
     this.lookingFor = '',
     this.phone = '',
@@ -45,8 +49,12 @@ class UserProfile {
   final String username;
   final String email;
   final String displayName;
+  final String address;
   final String city;
   final String state;
+  final String zipCode;
+  final bool showLocationPublicly;
+  final bool showAddressPublicly;
   final String denominationBackground;
   final String lookingFor;
   final String phone;
@@ -67,9 +75,14 @@ class UserProfile {
 
   UserProfile copyWith({
     String? username,
+    String? email,
     String? displayName,
+    String? address,
     String? city,
     String? state,
+    String? zipCode,
+    bool? showLocationPublicly,
+    bool? showAddressPublicly,
     String? denominationBackground,
     String? lookingFor,
     String? phone,
@@ -86,10 +99,14 @@ class UserProfile {
     return UserProfile(
       id: id,
       username: username ?? this.username,
-      email: email,
+      email: email ?? this.email,
       displayName: displayName ?? this.displayName,
+      address: address ?? this.address,
       city: city ?? this.city,
       state: state ?? this.state,
+      zipCode: zipCode ?? this.zipCode,
+      showLocationPublicly: showLocationPublicly ?? this.showLocationPublicly,
+      showAddressPublicly: showAddressPublicly ?? this.showAddressPublicly,
       denominationBackground:
           denominationBackground ?? this.denominationBackground,
       lookingFor: lookingFor ?? this.lookingFor,

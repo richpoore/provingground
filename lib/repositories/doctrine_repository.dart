@@ -55,9 +55,14 @@ abstract class DoctrineRepository {
 
   Future<UserProfile> updateCurrentProfile({
     required String username,
-    String displayName = '',
+    required String displayName,
+    required String email,
+    String address = '',
     String city = '',
     String state = '',
+    String zipCode = '',
+    bool showLocationPublicly = false,
+    bool showAddressPublicly = false,
     String denominationBackground = '',
     String lookingFor = '',
     String phone = '',

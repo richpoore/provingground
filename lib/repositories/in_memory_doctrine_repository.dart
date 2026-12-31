@@ -31,8 +31,12 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   AuthUserSession? _session;
   UserRole _role;
   String _displayName = '';
+  String _address = '';
   String _city = '';
   String _state = '';
+  String _zipCode = '';
+  bool _showLocationPublicly = false;
+  bool _showAddressPublicly = false;
   String _denominationBackground = '';
   String _lookingFor = '';
   String _phone = '';
@@ -106,8 +110,12 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       username: session.username,
       email: session.email,
       displayName: _displayName,
+      address: _address,
       city: _city,
       state: _state,
+      zipCode: _zipCode,
+      showLocationPublicly: _showLocationPublicly,
+      showAddressPublicly: _showAddressPublicly,
       denominationBackground: _denominationBackground,
       lookingFor: _lookingFor,
       phone: _phone,
@@ -125,9 +133,14 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   @override
   Future<UserProfile> updateCurrentProfile({
     required String username,
-    String displayName = '',
+    required String displayName,
+    required String email,
+    String address = '',
     String city = '',
     String state = '',
+    String zipCode = '',
+    bool showLocationPublicly = false,
+    bool showAddressPublicly = false,
     String denominationBackground = '',
     String lookingFor = '',
     String phone = '',
@@ -144,11 +157,15 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     _session = AuthUserSession(
       userId: session.userId,
       username: username.trim(),
-      email: session.email,
+      email: email.trim(),
     );
     _displayName = displayName.trim();
+    _address = address.trim();
     _city = city.trim();
     _state = state.trim();
+    _zipCode = zipCode.trim();
+    _showLocationPublicly = showLocationPublicly;
+    _showAddressPublicly = showAddressPublicly;
     _denominationBackground = denominationBackground.trim();
     _lookingFor = lookingFor.trim();
     _phone = phone.trim();

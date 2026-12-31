@@ -117,10 +117,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       _client
           .from('profiles')
           .select(
-            'id, username, display_name, city, state, denomination_background, '
-            'looking_for, phone, show_phone_publicly, social_links, '
-            'show_social_links_publicly, subtitle, bio, affiliated_church_id, '
-            'is_discoverable',
+            'id, username, display_name, address, city, state, zip_code, '
+            'show_location_publicly, show_address_publicly, '
+            'denomination_background, looking_for, phone, show_phone_publicly, '
+            'social_links, show_social_links_publicly, subtitle, bio, '
+            'affiliated_church_id, is_discoverable',
           )
           .eq('id', session.userId)
           .single(),
@@ -138,7 +139,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     _currentSession = AuthUserSession(
       userId: session.userId,
       username: username,
-      email: session.email,
+      email: _client.auth.currentUser?.email ?? session.email,
     );
 
     final rawLinks =
@@ -152,10 +153,16 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     return UserProfile(
       id: profileRow['id'] as String,
       username: username,
-      email: session.email,
+      email: _currentSession!.email,
       displayName: profileRow['display_name'] as String? ?? '',
+      address: profileRow['address'] as String? ?? '',
       city: profileRow['city'] as String? ?? '',
       state: profileRow['state'] as String? ?? '',
+      zipCode: profileRow['zip_code'] as String? ?? '',
+      showLocationPublicly:
+          profileRow['show_location_publicly'] as bool? ?? false,
+      showAddressPublicly:
+          profileRow['show_address_publicly'] as bool? ?? false,
       denominationBackground:
           profileRow['denomination_background'] as String? ?? '',
       lookingFor: profileRow['looking_for'] as String? ?? '',
@@ -175,9 +182,14 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   @override
   Future<UserProfile> updateCurrentProfile({
     required String username,
-    String displayName = '',
+    required String displayName,
+    required String email,
+    String address = '',
     String city = '',
     String state = '',
+    String zipCode = '',
+    bool showLocationPublicly = false,
+    bool showAddressPublicly = false,
     String denominationBackground = '',
     String lookingFor = '',
     String phone = '',
@@ -194,6 +206,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       throw StateError('Not signed in.');
     }
 
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isNotEmpty &&
+        trimmedEmail.toLowerCase() != session.email.toLowerCase()) {
+      await _client.auth.updateUser(UserAttributes(email: trimmedEmail));
+    }
+
     final trimmedCity = city.trim();
     final trimmedState = state.trim();
     final trimmedDenom = denominationBackground.trim();
@@ -201,10 +219,11 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final location = trimmedCity.isNotEmpty && trimmedState.isNotEmpty
         ? '$trimmedCity, $trimmedState'
         : (trimmedCity.isNotEmpty ? trimmedCity : trimmedState);
+    final includePublicLocation = showLocationPublicly || showAddressPublicly;
     final computedSubtitle = trimmedSubtitle.isNotEmpty
         ? trimmedSubtitle
         : [
-            if (location.isNotEmpty) location,
+            if (includePublicLocation && location.isNotEmpty) location,
             if (trimmedDenom.isNotEmpty) trimmedDenom,
           ].join(' · ');
 
@@ -218,8 +237,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .update({
           'username': username.trim(),
           'display_name': displayName.trim(),
+          'address': address.trim(),
           'city': trimmedCity,
           'state': trimmedState,
+          'zip_code': zipCode.trim(),
+          'show_location_publicly': showLocationPublicly,
+          'show_address_publicly': showAddressPublicly,
           'denomination_background': trimmedDenom,
           'looking_for': lookingFor.trim(),
           'phone': phone.trim(),
@@ -812,8 +835,10 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
 
         final personDetails = PersonDetails(
           displayName: row['display_name'] as String? ?? '',
+          address: row['address'] as String? ?? '',
           city: row['city'] as String? ?? '',
           state: row['state'] as String? ?? '',
+          zipCode: row['zip_code'] as String? ?? '',
           denominationBackground:
               row['denomination_background'] as String? ?? '',
           lookingFor: row['looking_for'] as String? ?? '',
