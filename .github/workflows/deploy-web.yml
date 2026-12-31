@@ -3,7 +3,10 @@ name: Build & Deploy Flutter Web to Cloudflare Pages
 on:
   push:
     branches:
-      - preview # Change this if your default branch is different
+      - preview
+      # Uncomment `main` once you create the `doctrine-discovered-prod`
+      # Cloudflare Pages project and attach your custom domain:
+      # - main
   workflow_dispatch: # Lets you trigger a manual deploy from GitHub's UI
 
 permissions:
@@ -29,10 +32,27 @@ jobs:
 
       - name: Build Flutter Web (release)
         run: flutter build web --release
+        # When you split into separate Dev and Prod Supabase projects later,
+        # pass `--dart-define` here based on github.ref_name:
+        # run: |
+        #   flutter build web --release \
+        #     --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
+        #     --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
 
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy preview branch to doctrine-discovered.pages.dev
+        if: github.ref_name != 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy build/web --project-name=doctrine-discovered
+          # Direct Upload Pages projects use `main` as their Production branch,
+          # so `--branch=main` publishes `preview` to https://doctrine-discovered.pages.dev.
+          command: pages deploy build/web --project-name=doctrine-discovered --branch=main
+
+      # - name: Deploy main branch to doctrine-discovered-prod (custom domain)
+      #   if: github.ref_name == 'main'
+      #   uses: cloudflare/wrangler-action@v3
+      #   with:
+      #     apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      #     accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      #     command: pages deploy build/web --project-name=doctrine-discovered-prod --branch=main
