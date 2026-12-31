@@ -1,0 +1,105 @@
+enum TheologicalTradition {
+  reformed(
+    displayName: 'Reformed',
+    summary:
+        'Emphasizes the sovereignty of God, covenant theology, and the authority of Scripture.',
+  ),
+  catholic(
+    displayName: 'Catholic',
+    summary:
+        'Centers on historic apostolic tradition, the seven sacraments, and liturgical worship.',
+  ),
+  lutheran(
+    displayName: 'Lutheran',
+    summary:
+        'Focuses on justification by grace through faith, liturgical worship, and Law & Gospel.',
+  ),
+  baptist(
+    displayName: 'Baptist',
+    summary:
+        'Highlights believer\'s baptism, local church autonomy, and personal faith in Christ.',
+  ),
+  pentecostal(
+    displayName: 'Pentecostal',
+    summary:
+        'Emphasizes vibrant worship, personal renewal, and the active gifts of the Holy Spirit.',
+  );
+
+  const TheologicalTradition({
+    required this.displayName,
+    required this.summary,
+  });
+
+  final String displayName;
+  final String summary;
+}
+
+enum QuestionImportance {
+  irrelevant(label: 'Irrelevant', multiplier: 0),
+  somewhat(label: 'Somewhat Important', multiplier: 1),
+  very(label: 'Very Important', multiplier: 3),
+  essential(label: 'Essential', multiplier: 5);
+
+  const QuestionImportance({
+    required this.label,
+    required this.multiplier,
+  });
+
+  final String label;
+  final int multiplier;
+}
+
+class QuestionResponse {
+  const QuestionResponse({
+    required this.myAnswerIndex,
+    this.acceptableAnswerIndices = const {},
+    this.importance = QuestionImportance.somewhat,
+  });
+
+  /// The index of the option representing the user's own belief (100% credit).
+  final int myAnswerIndex;
+
+  /// Indices of *other* options the user also considers an acceptable match
+  /// in a church (80% credit).
+  final Set<int> acceptableAnswerIndices;
+
+  /// How strongly this question is weighted in the overall match score.
+  final QuestionImportance importance;
+
+  QuestionResponse copyWith({
+    int? myAnswerIndex,
+    Set<int>? acceptableAnswerIndices,
+    QuestionImportance? importance,
+  }) {
+    return QuestionResponse(
+      myAnswerIndex: myAnswerIndex ?? this.myAnswerIndex,
+      acceptableAnswerIndices:
+          acceptableAnswerIndices ?? this.acceptableAnswerIndices,
+      importance: importance ?? this.importance,
+    );
+  }
+}
+
+class AnswerOption {
+  const AnswerOption({
+    required this.text,
+    required this.weights,
+  });
+
+  final String text;
+  final Map<TheologicalTradition, int> weights;
+}
+
+class Question {
+  const Question({
+    required this.id,
+    required this.topic,
+    required this.prompt,
+    required this.options,
+  });
+
+  final String id;
+  final String topic;
+  final String prompt;
+  final List<AnswerOption> options;
+}
