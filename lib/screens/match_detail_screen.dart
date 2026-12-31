@@ -42,7 +42,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               ? 'Saved ${profile.name} to your churches.'
               : 'Removed ${profile.name} from saved churches.')
         : (_isConnected
-              ? 'Match invitation sent to ${profile.name}! Chat arrives in Milestone 4.'
+              ? 'Match invitation sent to ${profile.name}! Chat arrives in a future milestone.'
               : 'Cancelled invitation to ${profile.name}.');
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -61,12 +61,61 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     return 'Different View · 0%';
   }
 
+  Widget _buildScoreBar({
+    required BuildContext context,
+    required String label,
+    required double value,
+  }) {
+    final theme = Theme.of(context);
+    final percent = (value * 100).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$percent%',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: value,
+            minHeight: 8,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final profile = widget.result.profile;
+    final result = widget.result;
+    final profile = result.profile;
     final isChurch = profile.kind == MatchKind.church;
-    final overallPercent = (widget.result.compatibility * 100).round();
+    final matchesYouPercent = (result.matchesYou * 100).round();
+    final mutualPercent = (result.mutualMatch * 100).round();
+    final sharedText = result.sharedQuestionCount == 1
+        ? '1 shared question'
+        : '${result.sharedQuestionCount} shared questions';
 
     return Scaffold(
       appBar: AppBar(
@@ -130,12 +179,25 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                '$overallPercent%',
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.primary,
-                                ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '$matchesYouPercent%',
+                                    style: theme.textTheme.headlineMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                  ),
+                                  Text(
+                                    'matches you',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color:
+                                          theme.colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -171,6 +233,47 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ),
                             ],
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Card(
+                    elevation: 0,
+                    color: theme.colorScheme.surfaceContainerHighest,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildScoreBar(
+                            context: context,
+                            label: 'How well ${profile.name} matches you',
+                            value: result.matchesYou,
+                          ),
+                          if (result.youMatchThem != null) ...[
+                            const SizedBox(height: 14),
+                            _buildScoreBar(
+                              context: context,
+                              label: 'How well you match ${profile.name}',
+                              value: result.youMatchThem!,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Mutual Match: $mutualPercent% · Based on $sharedText (confidence-adjusted)',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ] else ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              'Based on $sharedText (confidence-adjusted)',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -212,7 +315,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  ...widget.result.comparisons.map((comparison) {
+                  if (result.comparisons.isEmpty)
+                    Text(
+                      'No shared answered questions yet. Answer more questions to compare your views.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ...result.comparisons.map((comparison) {
                     final question = comparison.question;
                     final userOption =
                         question.options[comparison.userResponse.myAnswerIndex];

@@ -1,49 +1,115 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/sample_matches.dart';
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
 import 'match_detail_screen.dart';
 
 class MatchDiscoveryScreen extends StatefulWidget {
   const MatchDiscoveryScreen({
     super.key,
+    required this.repository,
     required this.username,
     required this.questions,
     required this.userResponses,
-    this.profiles,
   });
 
+  final DoctrineRepository repository;
   final String username;
   final List<Question> questions;
   final Map<String, QuestionResponse> userResponses;
-  final List<MatchProfile>? profiles;
 
   @override
   State<MatchDiscoveryScreen> createState() => _MatchDiscoveryScreenState();
 }
 
 class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
-  late final List<ProfileMatchResult> _allResults;
-  final Set<String> _connectedIds = {};
+  MatchSortMode _sortMode = MatchSortMode.mutual;
+  List<ProfileMatchResult> _allResults = const [];
+  Set<String> _connectedIds = <String>{};
+  bool _isLoading = true;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
-    _allResults = MatchingService.calculateProfileMatches(
-      questions: widget.questions,
-      userResponses: widget.userResponses,
-      profiles: widget.profiles ?? sampleMatchProfiles,
-    );
+    _loadMatches();
   }
 
-  void _toggleConnected(MatchProfile profile) {
+  Future<void> _loadMatches() async {
     setState(() {
-      if (!_connectedIds.add(profile.id)) {
+      _isLoading = true;
+      _loadError = null;
+    });
+
+    try {
+      final results = await Future.wait<dynamic>([
+        widget.repository.fetchMatchProfiles(),
+        widget.repository.fetchConnectedIds(),
+      ]);
+      if (!mounted) return;
+      final profiles = results[0] as List<MatchProfile>;
+      final connected = results[1] as Set<String>;
+
+      setState(() {
+        _allResults = MatchingService.calculateProfileMatches(
+          questions: widget.questions,
+          userResponses: widget.userResponses,
+          profiles: profiles,
+          sortMode: _sortMode,
+        );
+        _connectedIds = connected;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = 'Could not load matches from the database.';
+        _isLoading = false;
+      });
+    }
+  }
+
+  void _updateSortMode(MatchSortMode mode) {
+    if (mode == _sortMode) return;
+    setState(() {
+      _sortMode = mode;
+      _allResults = MatchingService.sortProfileMatches(_allResults, _sortMode);
+    });
+  }
+
+  Future<void> _toggleConnected(MatchProfile profile) async {
+    final nowConnected = !_connectedIds.contains(profile.id);
+    setState(() {
+      if (nowConnected) {
+        _connectedIds.add(profile.id);
+      } else {
         _connectedIds.remove(profile.id);
       }
     });
+
+    try {
+      await widget.repository.setConnection(
+        profile: profile,
+        connected: nowConnected,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      // Roll back optimistic state if persistence fails.
+      setState(() {
+        if (nowConnected) {
+          _connectedIds.remove(profile.id);
+        } else {
+          _connectedIds.add(profile.id);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not update connection in the database.'),
+        ),
+      );
+    }
   }
 
   void _openDetail(ProfileMatchResult result) {
@@ -69,15 +135,22 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
 
   Widget _buildMatchList(
     BuildContext context,
-    List<ProfileMatchResult> results,
-  ) {
+    List<ProfileMatchResult> results, {
+    required String emptyMessage,
+  }) {
     final theme = Theme.of(context);
 
     if (results.isEmpty) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('No matches found in this category yet.'),
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            emptyMessage,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
       );
     }
@@ -86,15 +159,22 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 680),
         child: ListView.separated(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           itemCount: results.length,
           separatorBuilder: (_, _) => const SizedBox(height: 12),
           itemBuilder: (context, index) {
             final result = results[index];
             final profile = result.profile;
-            final percent = (result.compatibility * 100).round();
+            final matchesYouPercent = (result.matchesYou * 100).round();
+            final youMatchThemPercent = result.youMatchThem == null
+                ? null
+                : (result.youMatchThem! * 100).round();
+            final mutualPercent = (result.mutualMatch * 100).round();
             final isConnected = _connectedIds.contains(profile.id);
             final isChurch = profile.kind == MatchKind.church;
+            final sharedLabel = result.sharedQuestionCount == 1
+                ? '1 shared question'
+                : '${result.sharedQuestionCount} shared questions';
 
             return Card(
               elevation: 0,
@@ -158,8 +238,8 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              '$percent% match',
-                              style: theme.textTheme.labelLarge?.copyWith(
+                              '$matchesYouPercent% matches you',
+                              style: theme.textTheme.labelMedium?.copyWith(
                                 fontWeight: FontWeight.bold,
                                 color: theme.colorScheme.onPrimaryContainer,
                               ),
@@ -167,7 +247,17 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      if (youMatchThemPercent != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'You match them $youMatchThemPercent% · Mutual $mutualPercent%',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
                       Text(
                         profile.bio,
                         maxLines: 2,
@@ -187,6 +277,11 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                               size: 16,
                             ),
                             label: Text(profile.sourceLabel),
+                          ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(Icons.quiz_outlined, size: 16),
+                            label: Text(sharedLabel),
                           ),
                           if (isConnected)
                             Chip(
@@ -222,6 +317,7 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final churchResults = _allResults
         .where((r) => r.profile.kind == MatchKind.church)
         .toList();
@@ -243,13 +339,95 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
             ],
           ),
         ),
-        body: TabBarView(
-          children: [
-            _buildMatchList(context, _allResults),
-            _buildMatchList(context, churchResults),
-            _buildMatchList(context, personResults),
-          ],
-        ),
+        body: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _loadError != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_loadError!),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: _loadMatches,
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : Column(
+                children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            Text(
+                              'Sort by',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            SegmentedButton<MatchSortMode>(
+                              showSelectedIcon: false,
+                              segments: const [
+                                ButtonSegment<MatchSortMode>(
+                                  value: MatchSortMode.mutual,
+                                  label: Text('Mutual'),
+                                  icon: Icon(Icons.sync_alt, size: 16),
+                                ),
+                                ButtonSegment<MatchSortMode>(
+                                  value: MatchSortMode.matchesYou,
+                                  label: Text('Matches You'),
+                                  icon: Icon(
+                                    Icons.person_search_outlined,
+                                    size: 16,
+                                  ),
+                                ),
+                              ],
+                              selected: {_sortMode},
+                              onSelectionChanged: (selection) {
+                                _updateSortMode(selection.first);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        _buildMatchList(
+                          context,
+                          _allResults,
+                          emptyMessage: 'No matches available yet.',
+                        ),
+                        _buildMatchList(
+                          context,
+                          churchResults,
+                          emptyMessage: 'No churches found yet.',
+                        ),
+                        _buildMatchList(
+                          context,
+                          personResults,
+                          emptyMessage:
+                              'No other members have joined yet. Invite a friend or create a second test account to see two-way people matching in action!',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

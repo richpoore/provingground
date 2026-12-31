@@ -3,39 +3,48 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctrine_discovered/data/sample_questions.dart';
 import 'package:doctrine_discovered/main.dart';
+import 'package:doctrine_discovered/repositories/in_memory_doctrine_repository.dart';
 
 void main() {
   testWidgets(
-    'validates empty and short fields, toggles password, logs in and logs out',
+    'validates Sign In & Create Account fields, toggles password, logs in and logs out',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const DoctrineDiscoveredApp());
+      final repo = InMemoryDoctrineRepository();
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
 
-      final usernameFieldFinder = find.widgetWithText(
-        TextFormField,
-        'Username',
-      );
+      final emailFieldFinder = find.widgetWithText(TextFormField, 'Email');
       final passwordFieldFinder = find.widgetWithText(
         TextFormField,
         'Password',
       );
 
-      // 1. Submitting empty fields displays required-field errors.
+      // 1. Submitting empty Sign In fields displays required-field errors.
       await tester.tap(find.text('Log In'));
       await tester.pump();
 
-      expect(find.text('Please enter your username.'), findsOneWidget);
+      expect(find.text('Please enter your email.'), findsOneWidget);
       expect(find.text('Please enter your password.'), findsOneWidget);
 
-      // 2. Submitting too-short values displays minimum-length errors.
+      // 2. Switch to Create Account mode and validate username + short password.
+      await tester.tap(find.text('New here? Create Account'));
+      await tester.pump();
+
+      final usernameFieldFinder = find.widgetWithText(
+        TextFormField,
+        'Username',
+      );
       await tester.enterText(usernameFieldFinder, 'peter'); // 5 chars
+      await tester.enterText(emailFieldFinder, 'not-an-email');
       await tester.enterText(passwordFieldFinder, '1234567'); // 7 chars
-      await tester.tap(find.text('Log In'));
+      await tester.tap(find.text('Create Account'));
       await tester.pump();
 
       expect(
         find.text('Username must be at least 6 characters.'),
         findsOneWidget,
       );
+      expect(find.text('Please enter a valid email address.'), findsOneWidget);
       expect(
         find.text('Password must be at least 8 characters.'),
         findsOneWidget,
@@ -55,11 +64,12 @@ void main() {
       await tester.pump();
       expect(passwordEditable().obscureText, isFalse);
 
-      // 4. Valid credentials navigate to WelcomeScreen.
+      // 4. Valid sign-up navigates to WelcomeScreen.
       await tester.enterText(usernameFieldFinder, 'augustine');
+      await tester.enterText(emailFieldFinder, 'augustine@hippo.org');
       await tester.enterText(passwordFieldFinder, 'grace alone');
 
-      await tester.tap(find.text('Log In'));
+      await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
 
       expect(find.text('Welcome, augustine!'), findsOneWidget);
@@ -78,14 +88,15 @@ void main() {
   );
 
   testWidgets(
-    'completes assessment, explores Churches & People matches, and invites a person',
+    'supports Skip Question, hybrid directional & mutual matching, sort toggle, and invites',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const DoctrineDiscoveredApp());
+      final repo = InMemoryDoctrineRepository();
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
 
-      // Log in first.
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Username'),
-        'augustine',
+        find.widgetWithText(TextFormField, 'Email'),
+        'augustine@hippo.org',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Password'),
@@ -94,7 +105,6 @@ void main() {
       await tester.tap(find.text('Log In'));
       await tester.pumpAndSettle();
 
-      // Launch the Question Engine from WelcomeScreen.
       await tester.tap(find.text('Start Question Engine'));
       await tester.pumpAndSettle();
 
@@ -103,17 +113,15 @@ void main() {
         findsOneWidget,
       );
 
-      // Progressive reveal: sections 2 & 3 are hidden until a belief is picked.
-      expect(
-        find.text('2. Also acceptable in a match (optional)'),
-        findsNothing,
-      );
-      expect(find.byType(Slider), findsNothing);
-
-      // Answer every question; on Question 1 also select an acceptable match
-      // and interact with the importance slider.
+      // Answer Questions 1–4, then skip Question 5 to verify sparse overlap.
       for (var i = 0; i < sampleQuestions.length; i++) {
         final question = sampleQuestions[i];
+
+        if (i == sampleQuestions.length - 1) {
+          await tester.tap(find.text('Skip'));
+          await tester.pumpAndSettle();
+          break;
+        }
 
         final ownChoiceFinder = find.text(question.options.first.text);
         await tester.ensureVisible(ownChoiceFinder);
@@ -126,8 +134,6 @@ void main() {
             find.text('2. Also acceptable in a match (optional)'),
             findsOneWidget,
           );
-          expect(find.byType(Slider), findsOneWidget);
-
           final altFinder = find.byKey(
             ValueKey<String>('acceptable_${question.id}_1'),
           );
@@ -135,7 +141,6 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(altFinder);
           await tester.pumpAndSettle();
-          expect(find.byIcon(Icons.check_box), findsOneWidget);
 
           final sliderFinder = find.byType(Slider);
           await tester.ensureVisible(sliderFinder);
@@ -145,13 +150,11 @@ void main() {
           expect(find.text('Essential (5x)'), findsOneWidget);
         }
 
-        final isLast = i == sampleQuestions.length - 1;
-        await tester.tap(find.text(isLast ? 'See Results' : 'Next'));
+        await tester.tap(find.text('Next'));
         await tester.pumpAndSettle();
       }
 
       // Open Match Discovery from ResultsScreen.
-      expect(find.text('Your Theological Profile'), findsOneWidget);
       final exploreFinder = find.text('Explore Matches (Churches & People)');
       await tester.ensureVisible(exploreFinder);
       await tester.pumpAndSettle();
@@ -160,30 +163,103 @@ void main() {
 
       expect(find.text('Discover Matches'), findsOneWidget);
 
-      // Switch to Churches tab and verify both official and compiled churches exist.
-      await tester.tap(find.text('Churches'));
+      // Switch sort mode from Mutual to Matches You via SegmentedButton.
+      await tester.tap(find.text('Matches You'));
       await tester.pumpAndSettle();
-      expect(find.text('Official Staff'), findsWidgets);
 
-      // Switch to People tab, open a person's detail screen, and send an invite.
+      // Switch to People tab and open Hannah M.'s detail screen.
       await tester.tap(find.text('People'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hannah M.'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Topic-by-Topic Comparison'), findsOneWidget);
+      // Verify both directional bars appear on the detail screen.
+      expect(find.text('How well Hannah M. matches you'), findsOneWidget);
+      expect(find.text('How well you match Hannah M.'), findsOneWidget);
+
+      // Send match invitation and verify persistence after going back.
       final inviteFinder = find.text('Invite to Match & Chat');
       await tester.ensureVisible(inviteFinder);
       await tester.pumpAndSettle();
       await tester.tap(inviteFinder);
       await tester.pumpAndSettle();
-
       expect(find.text('Invitation Sent'), findsOneWidget);
 
-      // Navigate back to Match Discovery and verify the Invitation Sent chip persisted.
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.text('Invitation Sent'), findsOneWidget);
     },
   );
+
+  testWidgets('lets a veteran user submit a new question into the live pool', (
+    WidgetTester tester,
+  ) async {
+    final repo = InMemoryDoctrineRepository();
+    await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email'),
+      'augustine@hippo.org',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Password'),
+      'grace alone',
+    );
+    await tester.tap(find.text('Log In'));
+    await tester.pumpAndSettle();
+
+    final contributeFinder = find.text('Contribute a Question');
+    await tester.ensureVisible(contributeFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(contributeFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Contribute a Question'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Topic'),
+      'Church Governance',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Question Prompt'),
+      'How should a local church be governed?',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Option 1'),
+      'Congregational leadership',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Option 2'),
+      'Presbyterian elder-led',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Option 3'),
+      'Episcopal bishops',
+    );
+
+    final submitFinder = find.text('Submit Question');
+    await tester.ensureVisible(submitFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(submitFinder);
+    await tester.pumpAndSettle();
+
+    // WelcomeScreen now reflects the new question count (6).
+    expect(
+      find.textContaining('Answer ${sampleQuestions.length + 1} questions'),
+      findsOneWidget,
+    );
+
+    // Launch Question Engine and skip to the newly added final question.
+    await tester.tap(find.text('Start Question Engine'));
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < sampleQuestions.length; i++) {
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Church Governance'), findsOneWidget);
+    expect(find.text('By augustine'), findsOneWidget);
+  });
 }

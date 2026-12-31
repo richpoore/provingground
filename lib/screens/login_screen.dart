@@ -1,9 +1,16 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../repositories/doctrine_repository.dart';
 import 'welcome_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({
+    super.key,
+    required this.repository,
+  });
+
+  final DoctrineRepository repository;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -12,32 +19,104 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _usernameController = TextEditingController();
+  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  bool _isSignUpMode = false;
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
   @override
   void dispose() {
     _usernameController.dispose();
+    _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  void _handleLogin() {
-    // Triggers every TextFormField's validator inside the Form.
+  void _toggleMode() {
+    setState(() {
+      _isSignUpMode = !_isSignUpMode;
+      _errorMessage = null;
+    });
+  }
+
+  Future<void> _handleSubmit() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    // Mock authentication for Milestone 1 (will call a backend API later).
-    final username = _usernameController.text.trim();
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute<void>(
-        builder: (context) => WelcomeScreen(username: username),
-      ),
-    );
+    try {
+      if (_isSignUpMode) {
+        final result = await widget.repository.signUp(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+          username: _usernameController.text.trim(),
+        );
+
+        if (!mounted) return;
+
+        if (result.needsEmailConfirmation || result.session == null) {
+          setState(() {
+            _isSubmitting = false;
+            _isSignUpMode = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Account created! Check your email to confirm your address, then sign in.',
+              ),
+            ),
+          );
+          return;
+        }
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute<void>(
+            builder: (context) => WelcomeScreen(
+              repository: widget.repository,
+              username: result.session!.username,
+            ),
+          ),
+        );
+      } else {
+        final session = await widget.repository.signIn(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+        if (!mounted) return;
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute<void>(
+            builder: (context) => WelcomeScreen(
+              repository: widget.repository,
+              username: session.username,
+            ),
+          ),
+        );
+      }
+    } on AuthException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = error.message;
+        _isSubmitting = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Something went wrong. Please try again.';
+        _isSubmitting = false;
+      });
+    }
   }
 
   @override
@@ -72,28 +151,68 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Sign in to explore theology and find your church community.',
+                      _isSignUpMode
+                          ? 'Create an account to save your answers and discover matches.'
+                          : 'Sign in to explore theology and find your church community.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 28),
+                    if (_errorMessage != null) ...[
+                      Card(
+                        elevation: 0,
+                        color: theme.colorScheme.errorContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            _errorMessage!,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (_isSignUpMode) ...[
+                      TextFormField(
+                        controller: _usernameController,
+                        keyboardType: TextInputType.text,
+                        textInputAction: TextInputAction.next,
+                        autofillHints: const [AutofillHints.username],
+                        decoration: const InputDecoration(
+                          labelText: 'Username',
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Please enter your username.';
+                          }
+                          if (value.trim().length < 6) {
+                            return 'Username must be at least 6 characters.';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     TextFormField(
-                      controller: _usernameController,
-                      keyboardType: TextInputType.text,
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
-                      autofillHints: const [AutofillHints.username],
+                      autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(
-                        labelText: 'Username',
-                        prefixIcon: Icon(Icons.person_outline),
+                        labelText: 'Email',
+                        prefixIcon: Icon(Icons.email_outlined),
                       ),
                       validator: (value) {
                         if (value == null || value.trim().isEmpty) {
-                          return 'Please enter your username.';
+                          return 'Please enter your email.';
                         }
-                        if (value.trim().length < 6) {
-                          return 'Username must be at least 6 characters.';
+                        if (!value.contains('@') || !value.contains('.')) {
+                          return 'Please enter a valid email address.';
                         }
                         return null;
                       },
@@ -104,7 +223,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
                       autofillHints: const [AutofillHints.password],
-                      onFieldSubmitted: (_) => _handleLogin(),
+                      onFieldSubmitted: (_) {
+                        if (!_isSubmitting) _handleSubmit();
+                      },
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outline),
@@ -136,13 +257,28 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton(
-                      onPressed: _handleLogin,
+                      onPressed: _isSubmitting ? null : _handleSubmit,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: theme.colorScheme.primary,
                         foregroundColor: theme.colorScheme.onPrimary,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                      child: const Text('Log In'),
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(_isSignUpMode ? 'Create Account' : 'Log In'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton(
+                      onPressed: _isSubmitting ? null : _toggleMode,
+                      child: Text(
+                        _isSignUpMode
+                            ? 'Already have an account? Log In'
+                            : 'New here? Create Account',
+                      ),
                     ),
                   ],
                 ),

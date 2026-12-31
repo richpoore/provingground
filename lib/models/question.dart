@@ -60,7 +60,7 @@ class QuestionResponse {
   final int myAnswerIndex;
 
   /// Indices of *other* options the user also considers an acceptable match
-  /// in a church (80% credit).
+  /// (80% credit).
   final Set<int> acceptableAnswerIndices;
 
   /// How strongly this question is weighted in the overall match score.
@@ -83,7 +83,7 @@ class QuestionResponse {
 class AnswerOption {
   const AnswerOption({
     required this.text,
-    required this.weights,
+    this.weights = const {},
   });
 
   final String text;
@@ -96,10 +96,17 @@ class Question {
     required this.topic,
     required this.prompt,
     required this.options,
+    this.submittedBy,
   });
 
   final String id;
   final String topic;
   final String prompt;
   final List<AnswerOption> options;
+
+  /// Username of the veteran user who submitted this question, or `null` for
+  /// curated core questions.
+  final String? submittedBy;
+
+  bool get isCommunitySubmitted => submittedBy != null;
 }

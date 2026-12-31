@@ -1,7 +1,10 @@
 import '../models/match_profile.dart';
+import '../models/question.dart';
 
-/// Mock churches and people for Milestone 3.
-/// Later, these can be fetched from a backend API and matched on the server.
+/// Mock churches and people for Milestone 4.
+/// People include full two-way [QuestionResponse]s (their own acceptable
+/// answers and importance weights) so directional vs. mutual scores can be
+/// calculated realistically.
 final List<MatchProfile> sampleMatchProfiles = [
   // --- Churches ---
   MatchProfile.fromSingleAnswers(
@@ -43,7 +46,6 @@ final List<MatchProfile> sampleMatchProfiles = [
     bio:
         'A welcoming local church with Bible-centered teaching, contemporary worship, and active neighborhood groups.',
     memberAnswers: const [
-      // 4 affiliated members with slightly varied views (compiled into consensus)
       {
         'authority': 2,
         'baptism': 0,
@@ -105,69 +107,135 @@ final List<MatchProfile> sampleMatchProfiles = [
     ],
   ),
 
-  // --- People (open to theological matching & conversation) ---
-  MatchProfile.fromSingleAnswers(
+  // --- People (two-way preferences with varied openness & importance) ---
+  MatchProfile.person(
     id: 'person_hannah',
     name: 'Hannah M.',
-    kind: MatchKind.person,
     subtitle: 'Austin, TX · Enjoys church history & coffee',
     bio:
-        'Reading through Augustine and the Reformers this year. Always happy to compare notes and talk theology!',
-    answerSource: AnswerSource.individual,
-    answers: const {
-      'authority': 0,
-      'baptism': 1,
-      'communion': 1,
-      'worship': 1,
-      'spiritual_gifts': 1,
+        'Reading through Augustine and the Reformers this year. Strong convictions on Scripture & baptism, always glad to talk theology!',
+    responses: const {
+      'authority': QuestionResponse(
+        myAnswerIndex: 0,
+        importance: QuestionImportance.essential,
+      ),
+      'baptism': QuestionResponse(
+        myAnswerIndex: 1,
+        importance: QuestionImportance.very,
+      ),
+      'communion': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {2},
+        importance: QuestionImportance.very,
+      ),
+      'worship': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {0},
+        importance: QuestionImportance.somewhat,
+      ),
+      'spiritual_gifts': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {2},
+        importance: QuestionImportance.somewhat,
+      ),
     },
   ),
-  MatchProfile.fromSingleAnswers(
+  MatchProfile.person(
     id: 'person_thomas',
     name: 'Thomas K.',
-    kind: MatchKind.person,
     subtitle: 'San Antonio, TX · Liturgy & Patristics',
     bio:
         'Passionate about early church fathers, liturgical renewal, and charitable ecumenical dialogue.',
-    answerSource: AnswerSource.individual,
-    answers: const {
-      'authority': 1,
-      'baptism': 2,
-      'communion': 2,
-      'worship': 0,
-      'spiritual_gifts': 1,
+    responses: const {
+      'authority': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {0},
+        importance: QuestionImportance.very,
+      ),
+      'baptism': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.very,
+      ),
+      'communion': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.essential,
+      ),
+      'worship': QuestionResponse(
+        myAnswerIndex: 0,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.somewhat,
+      ),
+      'spiritual_gifts': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {0, 2},
+        importance: QuestionImportance.irrelevant,
+      ),
     },
   ),
-  MatchProfile.fromSingleAnswers(
+  MatchProfile.person(
     id: 'person_caleb',
     name: 'Caleb R.',
-    kind: MatchKind.person,
     subtitle: 'Round Rock, TX · Small group leader',
     bio:
         'Searching for a solid Bible-teaching church after relocating—open to connecting with folks nearby.',
-    answerSource: AnswerSource.individual,
-    answers: const {
-      'authority': 2,
-      'baptism': 0,
-      'communion': 0,
-      'worship': 1,
-      'spiritual_gifts': 2,
+    // Deliberately skips 'communion' to illustrate sparse shared-question overlap.
+    responses: const {
+      'authority': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {0},
+        importance: QuestionImportance.essential,
+      ),
+      'baptism': QuestionResponse(
+        myAnswerIndex: 0,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.very,
+      ),
+      'worship': QuestionResponse(
+        myAnswerIndex: 1,
+        acceptableAnswerIndices: {2},
+        importance: QuestionImportance.somewhat,
+      ),
+      'spiritual_gifts': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.somewhat,
+      ),
     },
   ),
-  MatchProfile.fromSingleAnswers(
+  MatchProfile.person(
     id: 'person_miriam',
     name: 'Miriam S.',
-    kind: MatchKind.person,
     subtitle: 'Austin, TX · Worship & prayer ministry',
     bio:
         'Loves expressive worship, Scripture study, and meeting thoughtful believers from different backgrounds.',
-    answerSource: AnswerSource.individual,
-    answers: const {
-      'authority': 2,
-      'baptism': 0,
-      'communion': 0,
-      'worship': 2,
-      'spiritual_gifts': 0,
+    responses: const {
+      'authority': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {0},
+        importance: QuestionImportance.very,
+      ),
+      'baptism': QuestionResponse(
+        myAnswerIndex: 0,
+        acceptableAnswerIndices: {1, 2},
+        importance: QuestionImportance.somewhat,
+      ),
+      'communion': QuestionResponse(
+        myAnswerIndex: 0,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.somewhat,
+      ),
+      'worship': QuestionResponse(
+        myAnswerIndex: 2,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.very,
+      ),
+      'spiritual_gifts': QuestionResponse(
+        myAnswerIndex: 0,
+        acceptableAnswerIndices: {1},
+        importance: QuestionImportance.essential,
+      ),
     },
   ),
 ];

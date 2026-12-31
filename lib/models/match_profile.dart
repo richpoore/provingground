@@ -1,3 +1,5 @@
+import 'question.dart';
+
 enum MatchKind {
   church(label: 'Church'),
   person(label: 'Person');
@@ -42,11 +44,66 @@ class MatchProfile {
     required this.bio,
     required this.answerSource,
     required this.answerDistributions,
+    this.responses,
+    this.precomputedYouMatchThem,
+    this.precomputedRawYouMatchThem,
     this.affiliatedMemberCount,
   });
 
+  /// Creates an individual user profile with full local [QuestionResponse]s
+  /// (used for local testing / offline mode).
+  factory MatchProfile.person({
+    required String id,
+    required String name,
+    required String subtitle,
+    required String bio,
+    required Map<String, QuestionResponse> responses,
+  }) {
+    final distributions = <String, Map<int, double>>{
+      for (final entry in responses.entries)
+        entry.key: {entry.value.myAnswerIndex: 1.0},
+    };
+    return MatchProfile(
+      id: id,
+      name: name,
+      kind: MatchKind.person,
+      subtitle: subtitle,
+      bio: bio,
+      answerSource: AnswerSource.individual,
+      answerDistributions: distributions,
+      responses: responses,
+    );
+  }
+
+  /// Creates an individual user profile from server-computed RPC data where
+  /// the other user's private acceptable-answer preferences stay on the server.
+  factory MatchProfile.fromServerPerson({
+    required String id,
+    required String name,
+    required String subtitle,
+    required String bio,
+    required Map<String, int> publicAnswers,
+    required double youMatchThem,
+    required double rawYouMatchThem,
+  }) {
+    final distributions = <String, Map<int, double>>{
+      for (final entry in publicAnswers.entries) entry.key: {entry.value: 1.0},
+    };
+    return MatchProfile(
+      id: id,
+      name: name,
+      kind: MatchKind.person,
+      subtitle: subtitle,
+      bio: bio,
+      answerSource: AnswerSource.individual,
+      answerDistributions: distributions,
+      precomputedYouMatchThem: youMatchThem,
+      precomputedRawYouMatchThem: rawYouMatchThem,
+    );
+  }
+
   /// Creates a profile where each question has a single chosen answer (100%
-  /// share)—used for individual people and official church staff profiles.
+  /// share)—used for official church staff profiles (or one-way profiles).
   factory MatchProfile.fromSingleAnswers({
     required String id,
     required String name,
@@ -121,10 +178,15 @@ class MatchProfile {
   final AnswerSource answerSource;
 
   /// Maps `questionId -> { optionIndex: share (0.0..1.0) }`.
-  /// For individuals and official staff answers, the chosen option has share 1.0.
-  /// For compiled churches, shares represent the fraction of affiliated members
-  /// holding each view.
   final Map<String, Map<int, double>> answerDistributions;
+
+  /// Full preferences for local two-way matching (tests / offline mode).
+  final Map<String, QuestionResponse>? responses;
+
+  /// Server-computed reverse directional score ("how well you match them")
+  /// returned by the privacy-safe Supabase RPC.
+  final double? precomputedYouMatchThem;
+  final double? precomputedRawYouMatchThem;
 
   /// Number of affiliated members when [answerSource] is
   /// [AnswerSource.compiledMembers].
