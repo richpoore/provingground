@@ -416,7 +416,10 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       ),
       affiliatedMemberCount:
           (row['affiliated_member_count'] as num?)?.toInt() ?? 0,
+      createdBy: row['created_by'] as String?,
+      claimedBy: row['claimed_by'] as String?,
       churchDetails: ChurchDetails(
+        city: row['city'] as String? ?? '',
         denomination: row['denomination'] as String? ?? '',
         address: row['address'] as String? ?? '',
         phone: row['phone'] as String? ?? '',
@@ -428,15 +431,28 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     );
   }
 
+  static const String _churchSelectColumns =
+      'id, name, city, subtitle, bio, denomination, address, phone, '
+      'website_url, google_business_url, verification_status, '
+      'affiliated_member_count, created_by, claimed_by, '
+      'church_answers(source_type, question_id, option_index, answer_count)';
+
+  String _buildChurchSubtitle({
+    required String city,
+    required String denomination,
+  }) {
+    final parts = <String>[
+      if (city.isNotEmpty) city,
+      if (denomination.isNotEmpty) denomination,
+    ];
+    return parts.join(' · ');
+  }
+
   @override
   Future<List<MatchProfile>> fetchChurches() async {
     final churchRows = await _client
         .from('churches')
-        .select(
-          'id, name, subtitle, bio, denomination, address, phone, website_url, '
-          'google_business_url, verification_status, affiliated_member_count, '
-          'church_answers(source_type, question_id, option_index, answer_count)',
-        )
+        .select(_churchSelectColumns)
         .order('name', ascending: true);
 
     return (churchRows as List<dynamic>)
@@ -447,12 +463,13 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String denomination,
-    required String address,
-    required String phone,
-    required String websiteUrl,
-    required String googleBusinessUrl,
-    required String bio,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
     required bool affiliateCreator,
   }) async {
     final session = _currentSession ?? await restoreSession();
@@ -461,13 +478,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     }
 
     final trimmedName = name.trim();
+    final trimmedCity = city.trim();
     final trimmedDenomination = denomination.trim();
-    final trimmedAddress = address.trim();
-    final subtitleParts = <String>[
-      if (trimmedAddress.isNotEmpty) trimmedAddress,
-      if (trimmedDenomination.isNotEmpty) trimmedDenomination,
-    ];
-    final computedSubtitle = subtitleParts.join(' · ');
+    final computedSubtitle = _buildChurchSubtitle(
+      city: trimmedCity,
+      denomination: trimmedDenomination,
+    );
 
     final slugBase = trimmedName
         .toLowerCase()
@@ -481,9 +497,10 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .insert({
           'slug': slug,
           'name': trimmedName,
+          'city': trimmedCity,
           'subtitle': computedSubtitle,
           'denomination': trimmedDenomination,
-          'address': trimmedAddress,
+          'address': address.trim(),
           'phone': phone.trim(),
           'website_url': websiteUrl.trim(),
           'google_business_url': googleBusinessUrl.trim(),
@@ -510,11 +527,51 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
 
     final refreshed = await _client
         .from('churches')
-        .select(
-          'id, name, subtitle, bio, denomination, address, phone, website_url, '
-          'google_business_url, verification_status, affiliated_member_count, '
-          'church_answers(source_type, question_id, option_index, answer_count)',
-        )
+        .select(_churchSelectColumns)
+        .eq('id', churchId)
+        .single();
+
+    return _mapChurchRow(refreshed);
+  }
+
+  @override
+  Future<MatchProfile> updateChurch({
+    required String churchId,
+    required String name,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
+  }) async {
+    final trimmedName = name.trim();
+    final trimmedCity = city.trim();
+    final trimmedDenomination = denomination.trim();
+    final computedSubtitle = _buildChurchSubtitle(
+      city: trimmedCity,
+      denomination: trimmedDenomination,
+    );
+
+    await _client
+        .from('churches')
+        .update({
+          'name': trimmedName,
+          'city': trimmedCity,
+          'subtitle': computedSubtitle,
+          'denomination': trimmedDenomination,
+          'address': address.trim(),
+          'phone': phone.trim(),
+          'website_url': websiteUrl.trim(),
+          'google_business_url': googleBusinessUrl.trim(),
+          'bio': bio.trim(),
+        })
+        .eq('id', churchId);
+
+    final refreshed = await _client
+        .from('churches')
+        .select(_churchSelectColumns)
         .eq('id', churchId)
         .single();
 

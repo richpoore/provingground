@@ -3,7 +3,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/user_profile.dart';
+import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
+import 'add_church_screen.dart';
 
 class MatchDetailScreen extends StatefulWidget {
   const MatchDetailScreen({
@@ -11,11 +14,15 @@ class MatchDetailScreen extends StatefulWidget {
     required this.result,
     required this.isConnected,
     required this.onToggleConnected,
+    this.repository,
+    this.currentUser,
   });
 
   final ProfileMatchResult result;
   final bool isConnected;
   final VoidCallback onToggleConnected;
+  final DoctrineRepository? repository;
+  final UserProfile? currentUser;
 
   @override
   State<MatchDetailScreen> createState() => _MatchDetailScreenState();
@@ -23,11 +30,39 @@ class MatchDetailScreen extends StatefulWidget {
 
 class _MatchDetailScreenState extends State<MatchDetailScreen> {
   late bool _isConnected;
+  late MatchProfile _profile;
+  bool _churchWasUpdated = false;
 
   @override
   void initState() {
     super.initState();
     _isConnected = widget.isConnected;
+    _profile = widget.result.profile;
+  }
+
+  bool get _canEditChurch =>
+      widget.repository != null && _profile.canBeEditedBy(widget.currentUser);
+
+  Future<void> _openEditChurch() async {
+    final repo = widget.repository;
+    if (repo == null) return;
+
+    final updated = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: repo,
+          initialChurch: _profile,
+        ),
+      ),
+    );
+
+    if (updated != null && mounted) {
+      setState(() {
+        _profile = updated;
+        _churchWasUpdated = true;
+      });
+    }
   }
 
   void _handleActionTap() {
@@ -36,7 +71,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       _isConnected = !_isConnected;
     });
 
-    final profile = widget.result.profile;
+    final profile = _profile;
     final isChurch = profile.kind == MatchKind.church;
     final message = isChurch
         ? (_isConnected
@@ -82,13 +117,32 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Church Information',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Church Information',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (_canEditChurch)
+                  TextButton.icon(
+                    onPressed: _openEditChurch,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit'),
+                  ),
+              ],
             ),
             const SizedBox(height: 8),
+            if (details.city.isNotEmpty)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.location_city_outlined),
+                title: const Text('City'),
+                subtitle: Text(details.city),
+              ),
             if (details.denomination.isNotEmpty)
               ListTile(
                 dense: true,
@@ -212,7 +266,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final result = widget.result;
-    final profile = result.profile;
+    final profile = _profile;
     final isChurch = profile.kind == MatchKind.church;
     final matchesYouPercent = (result.matchesYou * 100).round();
     final mutualPercent = (result.mutualMatch * 100).round();
@@ -220,11 +274,25 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         ? '1 shared question'
         : '${result.sharedQuestionCount} shared questions';
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(profile.name),
-        centerTitle: true,
-      ),
+    return PopScope<bool>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        Navigator.pop(context, _churchWasUpdated);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(profile.name),
+          centerTitle: true,
+          actions: [
+            if (_canEditChurch)
+              IconButton(
+                tooltip: 'Edit Church',
+                onPressed: _openEditChurch,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+          ],
+        ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -432,10 +500,13 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     ),
                   ),
                   if (isChurch &&
-                      profile.churchDetails != null &&
-                      profile.churchDetails!.hasAnyInfo) ...[
+                      ((profile.churchDetails?.hasAnyInfo ?? false) ||
+                          _canEditChurch)) ...[
                     const SizedBox(height: 16),
-                    _buildChurchDetailsCard(context, profile.churchDetails!),
+                    _buildChurchDetailsCard(
+                      context,
+                      profile.churchDetails ?? const ChurchDetails(),
+                    ),
                   ],
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
@@ -615,6 +686,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

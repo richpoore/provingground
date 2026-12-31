@@ -194,12 +194,13 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   @override
   Future<MatchProfile> createChurch({
     required String name,
-    required String denomination,
-    required String address,
-    required String phone,
-    required String websiteUrl,
-    required String googleBusinessUrl,
-    required String bio,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
     required bool affiliateCreator,
   }) async {
     final compiledDist = affiliateCreator
@@ -209,10 +210,10 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
           }
         : const <String, Map<int, double>>{};
 
+    final trimmedCity = city.trim();
     final trimmedDenom = denomination.trim();
-    final trimmedAddr = address.trim();
     final subtitle = [
-      if (trimmedAddr.isNotEmpty) trimmedAddr,
+      if (trimmedCity.isNotEmpty) trimmedCity,
       if (trimmedDenom.isNotEmpty) trimmedDenom,
     ].join(' · ');
 
@@ -223,9 +224,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       bio: bio.trim(),
       verificationStatus: ChurchVerificationStatus.unverified,
       affiliatedMemberCount: affiliateCreator ? 1 : 0,
+      createdBy: _session?.userId,
       churchDetails: ChurchDetails(
+        city: trimmedCity,
         denomination: trimmedDenom,
-        address: trimmedAddr,
+        address: address.trim(),
         phone: phone.trim(),
         websiteUrl: websiteUrl.trim(),
         googleBusinessUrl: googleBusinessUrl.trim(),
@@ -237,6 +240,55 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       _affiliatedChurchId = church.id;
     }
     return church;
+  }
+
+  @override
+  Future<MatchProfile> updateChurch({
+    required String churchId,
+    required String name,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
+  }) async {
+    final idx = _profiles.indexWhere((p) => p.id == churchId);
+    if (idx == -1) {
+      throw StateError('Church not found.');
+    }
+    final existing = _profiles[idx];
+    final trimmedCity = city.trim();
+    final trimmedDenom = denomination.trim();
+    final subtitle = [
+      if (trimmedCity.isNotEmpty) trimmedCity,
+      if (trimmedDenom.isNotEmpty) trimmedDenom,
+    ].join(' · ');
+
+    final updated = MatchProfile.church(
+      id: existing.id,
+      name: name.trim(),
+      subtitle: subtitle,
+      bio: bio.trim(),
+      verificationStatus:
+          existing.verificationStatus ?? ChurchVerificationStatus.unverified,
+      affiliatedMemberCount: existing.affiliatedMemberCount ?? 0,
+      createdBy: existing.createdBy,
+      claimedBy: existing.claimedBy,
+      churchDetails: ChurchDetails(
+        city: trimmedCity,
+        denomination: trimmedDenom,
+        address: address.trim(),
+        phone: phone.trim(),
+        websiteUrl: websiteUrl.trim(),
+        googleBusinessUrl: googleBusinessUrl.trim(),
+      ),
+      officialAnswerDistributions: existing.officialAnswerDistributions,
+      compiledAnswerDistributions: existing.compiledAnswerDistributions,
+    );
+    _profiles[idx] = updated;
+    return updated;
   }
 
   @override

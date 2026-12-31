@@ -164,6 +164,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _openEditSelectedChurch() async {
+    final church = _selectedChurch;
+    if (church == null) return;
+
+    final updated = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: widget.repository,
+          initialChurch: church,
+        ),
+      ),
+    );
+    if (updated != null && mounted) {
+      final refreshedChurches = await widget.repository.fetchChurches();
+      if (!mounted) return;
+      setState(() {
+        _churches = refreshedChurches;
+      });
+    }
+  }
+
   Future<void> _openChurchPicker() async {
     final picked = await showModalBottomSheet<String?>(
       context: context,
@@ -502,13 +524,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: _isSaving ? null : _openAddChurch,
-                              icon: const Icon(Icons.add_business_outlined),
-                              label: const Text('Add a New Church'),
-                            ),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              TextButton.icon(
+                                onPressed: _isSaving ? null : _openAddChurch,
+                                icon: const Icon(Icons.add_business_outlined),
+                                label: const Text('Add a New Church'),
+                              ),
+                              if (_selectedChurch != null &&
+                                  _selectedChurch!.canBeEditedBy(profile))
+                                TextButton.icon(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : _openEditSelectedChurch,
+                                  icon: const Icon(Icons.edit_outlined),
+                                  label: const Text('Edit Church Details'),
+                                ),
+                            ],
                           ),
                           const SizedBox(height: 20),
                           ElevatedButton.icon(

@@ -1,4 +1,5 @@
 import 'question.dart';
+import 'user_profile.dart';
 
 enum MatchKind {
   church(label: 'Church'),
@@ -70,6 +71,7 @@ enum AnswerSource {
 /// Structured contact and identity metadata specific to a church profile.
 class ChurchDetails {
   const ChurchDetails({
+    this.city = '',
     this.denomination = '',
     this.address = '',
     this.phone = '',
@@ -77,6 +79,7 @@ class ChurchDetails {
     this.googleBusinessUrl = '',
   });
 
+  final String city;
   final String denomination;
   final String address;
   final String phone;
@@ -84,6 +87,7 @@ class ChurchDetails {
   final String googleBusinessUrl;
 
   bool get hasAnyInfo =>
+      city.isNotEmpty ||
       denomination.isNotEmpty ||
       address.isNotEmpty ||
       phone.isNotEmpty ||
@@ -109,6 +113,8 @@ class MatchProfile {
     this.compiledAnswerDistributions = const {},
     this.verificationStatus,
     this.churchDetails,
+    this.createdBy,
+    this.claimedBy,
     this.responses,
     this.precomputedYouMatchThem,
     this.precomputedRawYouMatchThem,
@@ -177,6 +183,8 @@ class MatchProfile {
     required ChurchVerificationStatus verificationStatus,
     required int affiliatedMemberCount,
     ChurchDetails? churchDetails,
+    String? createdBy,
+    String? claimedBy,
     Map<String, Map<int, double>> officialAnswerDistributions = const {},
     Map<String, Map<int, double>> compiledAnswerDistributions = const {},
   }) {
@@ -200,6 +208,8 @@ class MatchProfile {
       compiledAnswerDistributions: compiledAnswerDistributions,
       verificationStatus: verificationStatus,
       churchDetails: churchDetails,
+      createdBy: createdBy,
+      claimedBy: claimedBy,
       affiliatedMemberCount: affiliatedMemberCount,
     );
   }
@@ -215,6 +225,8 @@ class MatchProfile {
     required AnswerSource answerSource,
     required Map<String, int> answers,
     ChurchDetails? churchDetails,
+    String? createdBy,
+    String? claimedBy,
   }) {
     final distributions = <String, Map<int, double>>{
       for (final entry in answers.entries) entry.key: {entry.value: 1.0},
@@ -237,6 +249,8 @@ class MatchProfile {
                 : ChurchVerificationStatus.unverified)
           : null,
       churchDetails: churchDetails,
+      createdBy: createdBy,
+      claimedBy: claimedBy,
       affiliatedMemberCount: kind == MatchKind.church ? 0 : null,
     );
   }
@@ -250,6 +264,7 @@ class MatchProfile {
     required String bio,
     required List<Map<String, int>> memberAnswers,
     ChurchDetails? churchDetails,
+    String? createdBy,
   }) {
     final countsByQuestion = <String, Map<int, int>>{};
     final totalsByQuestion = <String, int>{};
@@ -287,6 +302,7 @@ class MatchProfile {
           ? ChurchVerificationStatus.communityVerified
           : ChurchVerificationStatus.unverified,
       churchDetails: churchDetails,
+      createdBy: createdBy,
       affiliatedMemberCount: memberCount,
     );
   }
@@ -313,6 +329,12 @@ class MatchProfile {
   /// Structured church contact & denomination info (`null` for people).
   final ChurchDetails? churchDetails;
 
+  /// User ID of the user who added this church (if community-added).
+  final String? createdBy;
+
+  /// User ID of the church staff member who claimed this church.
+  final String? claimedBy;
+
   /// Full preferences for local two-way matching (tests / offline mode).
   final Map<String, QuestionResponse>? responses;
 
@@ -326,6 +348,20 @@ class MatchProfile {
 
   bool get hasOfficialAnswers => officialAnswerDistributions.isNotEmpty;
   bool get hasCompiledAnswers => compiledAnswerDistributions.isNotEmpty;
+
+  /// Matches the PostgreSQL `churches_update_authorized` RLS policy:
+  /// Admins, claimed staff, or the church's creator while unverified.
+  bool canBeEditedBy(UserProfile? user) {
+    if (kind != MatchKind.church || user == null) return false;
+    if (user.role.isAdmin) return true;
+    if (claimedBy != null && claimedBy == user.id) return true;
+    if (createdBy != null &&
+        createdBy == user.id &&
+        verificationStatus == ChurchVerificationStatus.unverified) {
+      return true;
+    }
+    return false;
+  }
 
   String get sourceLabel {
     if (kind == MatchKind.church) {

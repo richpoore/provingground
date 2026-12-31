@@ -8,10 +8,14 @@ class AddChurchScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.existingChurches = const [],
+    this.initialChurch,
   });
 
   final DoctrineRepository repository;
   final List<MatchProfile> existingChurches;
+
+  /// When provided, this screen opens in Edit mode for an existing church.
+  final MatchProfile? initialChurch;
 
   @override
   State<AddChurchScreen> createState() => _AddChurchScreenState();
@@ -20,6 +24,7 @@ class AddChurchScreen extends StatefulWidget {
 class _AddChurchScreenState extends State<AddChurchScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _cityController = TextEditingController();
   final _denominationController = TextEditingController();
   final _addressController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -31,9 +36,23 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   bool _isSubmitting = false;
   List<MatchProfile> _similarChurches = const [];
 
+  bool get _isEditing => widget.initialChurch != null;
+
   @override
   void initState() {
     super.initState();
+    final existing = widget.initialChurch;
+    if (existing != null) {
+      final details = existing.churchDetails;
+      _nameController.text = existing.name;
+      _cityController.text = details?.city ?? '';
+      _denominationController.text = details?.denomination ?? '';
+      _addressController.text = details?.address ?? '';
+      _phoneController.text = details?.phone ?? '';
+      _websiteController.text = details?.websiteUrl ?? '';
+      _googleBusinessController.text = details?.googleBusinessUrl ?? '';
+      _bioController.text = existing.bio;
+    }
     _nameController.addListener(_checkForSimilarChurches);
   }
 
@@ -42,6 +61,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     _nameController
       ..removeListener(_checkForSimilarChurches)
       ..dispose();
+    _cityController.dispose();
     _denominationController.dispose();
     _addressController.dispose();
     _phoneController.dispose();
@@ -52,6 +72,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   }
 
   void _checkForSimilarChurches() {
+    if (_isEditing) return;
     final query = _nameController.text.trim().toLowerCase();
     if (query.length < 3) {
       if (_similarChurches.isNotEmpty) {
@@ -80,7 +101,10 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     if (value == null || value.trim().isEmpty) return null;
     final normalized = _normalizeUrl(value);
     final uri = Uri.tryParse(normalized);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty || !uri.host.contains('.')) {
+    if (uri == null ||
+        !uri.hasScheme ||
+        uri.host.isEmpty ||
+        !uri.host.contains('.')) {
       return 'Please enter a valid $label (e.g. https://example.org).';
     }
     return null;
@@ -92,35 +116,57 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     setState(() => _isSubmitting = true);
 
     try {
-      final created = await widget.repository.createChurch(
-        name: _nameController.text.trim(),
-        denomination: _denominationController.text.trim(),
-        address: _addressController.text.trim(),
-        phone: _phoneController.text.trim(),
-        websiteUrl: _normalizeUrl(_websiteController.text),
-        googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
-        bio: _bioController.text.trim(),
-        affiliateCreator: _affiliateCreator,
-      );
+      final MatchProfile saved;
+      if (_isEditing) {
+        saved = await widget.repository.updateChurch(
+          churchId: widget.initialChurch!.id,
+          name: _nameController.text.trim(),
+          city: _cityController.text.trim(),
+          denomination: _denominationController.text.trim(),
+          address: _addressController.text.trim(),
+          phone: _phoneController.text.trim(),
+          websiteUrl: _normalizeUrl(_websiteController.text),
+          googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
+          bio: _bioController.text.trim(),
+        );
+      } else {
+        saved = await widget.repository.createChurch(
+          name: _nameController.text.trim(),
+          city: _cityController.text.trim(),
+          denomination: _denominationController.text.trim(),
+          address: _addressController.text.trim(),
+          phone: _phoneController.text.trim(),
+          websiteUrl: _normalizeUrl(_websiteController.text),
+          googleBusinessUrl: _normalizeUrl(_googleBusinessController.text),
+          bio: _bioController.text.trim(),
+          affiliateCreator: _affiliateCreator,
+        );
+      }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _affiliateCreator
-                ? 'Added "${created.name}" and affiliated your profile with it!'
-                : 'Added "${created.name}" to the church directory!',
+            _isEditing
+                ? 'Updated "${saved.name}"!'
+                : (_affiliateCreator
+                      ? 'Added "${saved.name}" and affiliated your profile with it!'
+                      : 'Added "${saved.name}" to the church directory!'),
           ),
         ),
       );
-      Navigator.pop(context, created);
+      Navigator.pop(context, saved);
     } catch (_) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not add the church right now. Please try again.'),
+        SnackBar(
+          content: Text(
+            _isEditing
+                ? 'Could not update the church. You may not have permission to edit it.'
+                : 'Could not add the church right now. Please try again.',
+          ),
         ),
       );
     }
@@ -132,7 +178,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add a Church'),
+        title: Text(_isEditing ? 'Edit Church' : 'Add a Church'),
         centerTitle: true,
       ),
       body: SafeArea(
@@ -147,14 +193,16 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Add a Local Church',
+                      _isEditing ? 'Edit Church Details' : 'Add a Local Church',
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'New churches start as Unverified, automatically become Community Verified once 3+ members affiliate, and can later be Claimed by church staff.',
+                      _isEditing
+                          ? 'Only Church Name and City are required—fill in as many optional details as you have.'
+                          : 'Only Church Name and City are required. New churches start as Unverified and become Community Verified once 3+ members affiliate.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -164,7 +212,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       controller: _nameController,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
-                        labelText: 'Church Name',
+                        labelText: 'Church Name *',
                         hintText: 'e.g. Trinity Bible Church',
                         prefixIcon: Icon(Icons.church_outlined),
                       ),
@@ -208,20 +256,30 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     ],
                     const SizedBox(height: 16),
                     TextFormField(
+                      controller: _cityController,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'City *',
+                        hintText: 'e.g. Austin, TX',
+                        prefixIcon: Icon(Icons.location_city_outlined),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) {
+                          return 'Please enter the city.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
                       controller: _denominationController,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
-                        labelText: 'Denomination or Tradition',
+                        labelText: 'Denomination or Tradition (optional)',
                         hintText:
                             'e.g. Reformed, Baptist, Catholic, Lutheran, Non-Denominational',
                         prefixIcon: Icon(Icons.account_balance_outlined),
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter a denomination or tradition.';
-                        }
-                        return null;
-                      },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -229,16 +287,10 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       textInputAction: TextInputAction.next,
                       keyboardType: TextInputType.streetAddress,
                       decoration: const InputDecoration(
-                        labelText: 'Address',
+                        labelText: 'Street Address (optional)',
                         hintText: 'e.g. 123 Main St, Austin, TX 78701',
                         prefixIcon: Icon(Icons.location_on_outlined),
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Please enter the church address.';
-                        }
-                        return null;
-                      },
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
@@ -288,22 +340,26 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                             'e.g. Neighborhood church focused on Scripture, prayer, and community.',
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _affiliateCreator,
-                      onChanged: _isSubmitting
-                          ? null
-                          : (value) {
-                              setState(() {
-                                _affiliateCreator = value ?? true;
-                              });
-                            },
-                      title: const Text('Affiliate my profile with this church'),
-                      subtitle: const Text(
-                        'Your answered questions will immediately contribute to this church\'s compiled member score.',
+                    if (!_isEditing) ...[
+                      const SizedBox(height: 16),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _affiliateCreator,
+                        onChanged: _isSubmitting
+                            ? null
+                            : (value) {
+                                setState(() {
+                                  _affiliateCreator = value ?? true;
+                                });
+                              },
+                        title: const Text(
+                          'Affiliate my profile with this church',
+                        ),
+                        subtitle: const Text(
+                          'Your answered questions will immediately contribute to this church\'s compiled member score.',
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 20),
                     ElevatedButton.icon(
                       onPressed: _isSubmitting ? null : _handleSubmit,
@@ -312,8 +368,16 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                         foregroundColor: theme.colorScheme.onPrimary,
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                      icon: const Icon(Icons.add_business_outlined),
-                      label: Text(_isSubmitting ? 'Adding...' : 'Add Church'),
+                      icon: Icon(
+                        _isEditing
+                            ? Icons.save_outlined
+                            : Icons.add_business_outlined,
+                      ),
+                      label: Text(
+                        _isSubmitting
+                            ? (_isEditing ? 'Saving...' : 'Adding...')
+                            : (_isEditing ? 'Save Changes' : 'Add Church'),
+                      ),
                     ),
                   ],
                 ),

@@ -84,13 +84,26 @@ abstract class DoctrineRepository {
 
   Future<MatchProfile> createChurch({
     required String name,
-    required String denomination,
-    required String address,
-    required String phone,
-    required String websiteUrl,
-    required String googleBusinessUrl,
-    required String bio,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
     required bool affiliateCreator,
+  });
+
+  Future<MatchProfile> updateChurch({
+    required String churchId,
+    required String name,
+    required String city,
+    String denomination = '',
+    String address = '',
+    String phone = '',
+    String websiteUrl = '',
+    String googleBusinessUrl = '',
+    String bio = '',
   });
 
   Future<List<MatchProfile>> fetchMatchProfiles();

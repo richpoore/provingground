@@ -15,6 +15,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     bio: 'A confessional Reformed congregation focused on expository preaching, historic hymns, and covenant community.',
     answerSource: AnswerSource.officialStaff,
     churchDetails: const ChurchDetails(
+      city: 'Austin, TX',
       denomination: 'Reformed',
       address: '412 Covenant Way, Austin, TX 78701',
       phone: '(512) 555-0142',
@@ -37,6 +38,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     bio: 'Historic liturgical parish rooted in Scripture, Sacred Tradition, and weekly Eucharist.',
     answerSource: AnswerSource.officialStaff,
     churchDetails: const ChurchDetails(
+      city: 'Austin, TX',
       denomination: 'Catholic',
       address: '810 Cathedral Plaza, Austin, TX 78701',
       phone: '(512) 555-0188',
@@ -57,6 +59,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     subtitle: 'Round Rock, TX · Non-Denominational',
     bio: 'A welcoming local church with Bible-centered teaching, contemporary worship, and active neighborhood groups.',
     churchDetails: const ChurchDetails(
+      city: 'Round Rock, TX',
       denomination: 'Non-Denominational',
       address: '2150 Hope Blvd, Round Rock, TX 78664',
       phone: '(512) 555-0194',
@@ -100,6 +103,7 @@ final List<MatchProfile> sampleMatchProfiles = [
     subtitle: 'Cedar Park, TX · Lutheran',
     bio: 'Word-and-sacrament congregation celebrating historic liturgy, Law & Gospel preaching, and community service.',
     churchDetails: const ChurchDetails(
+      city: 'Cedar Park, TX',
       denomination: 'Lutheran',
       address: '905 Redeemer Ln, Cedar Park, TX 78613',
       phone: '(512) 555-0167',

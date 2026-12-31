@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/match_profile.dart';
 import '../models/question.dart';
+import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
 import 'add_church_screen.dart';
@@ -29,6 +30,7 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
   MatchSortMode _sortMode = MatchSortMode.mutual;
   List<ProfileMatchResult> _allResults = const [];
   Set<String> _connectedIds = <String>{};
+  UserProfile? _currentUser;
   bool _isLoading = true;
   String? _loadError;
 
@@ -48,10 +50,12 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
       final results = await Future.wait<dynamic>([
         widget.repository.fetchMatchProfiles(),
         widget.repository.fetchConnectedIds(),
+        widget.repository.fetchCurrentProfile(),
       ]);
       if (!mounted) return;
       final profiles = results[0] as List<MatchProfile>;
       final connected = results[1] as Set<String>;
+      final currentUser = results[2] as UserProfile;
 
       setState(() {
         _allResults = MatchingService.calculateProfileMatches(
@@ -61,6 +65,7 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
           sortMode: _sortMode,
         );
         _connectedIds = connected;
+        _currentUser = currentUser;
         _isLoading = false;
       });
     } catch (_) {
@@ -112,17 +117,22 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
     }
   }
 
-  void _openDetail(ProfileMatchResult result) {
-    Navigator.push(
+  Future<void> _openDetail(ProfileMatchResult result) async {
+    final churchUpdated = await Navigator.push<bool>(
       context,
-      MaterialPageRoute<void>(
+      MaterialPageRoute<bool>(
         builder: (context) => MatchDetailScreen(
           result: result,
           isConnected: _connectedIds.contains(result.profile.id),
           onToggleConnected: () => _toggleConnected(result.profile),
+          repository: widget.repository,
+          currentUser: _currentUser,
         ),
       ),
     );
+    if (churchUpdated == true && mounted) {
+      await _loadMatches();
+    }
   }
 
   Future<void> _openAddChurch() async {

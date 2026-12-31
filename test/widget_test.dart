@@ -303,16 +303,51 @@ void main() {
       await tester.tap(addChurchBtn);
       await tester.pumpAndSettle();
 
+      // Only Church Name and City are required — submit with just those two first.
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Church Name'),
+        find.widgetWithText(TextFormField, 'Church Name *'),
         'Trinity Bible Church',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Denomination or Tradition'),
+        find.widgetWithText(TextFormField, 'City *'),
+        'Austin, TX',
+      );
+
+      final submitChurchBtn = find.text('Add Church');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -500),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submitChurchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitChurchBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Trinity Bible Church'), findsOneWidget);
+
+      // Wait for the creation SnackBar to dismiss so it doesn't cover bottom buttons.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Creator of the unverified church can immediately edit it to add optional info.
+      final editChurchBtn = find.text('Edit Church Details');
+      await tester.ensureVisible(editChurchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editChurchBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Church'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(
+          TextFormField,
+          'Denomination or Tradition (optional)',
+        ),
         'Non-Denominational',
       );
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Address'),
+        find.widgetWithText(TextFormField, 'Street Address (optional)'),
         '123 Main St, Austin, TX 78701',
       );
       await tester.enterText(
@@ -331,24 +366,28 @@ void main() {
         'https://maps.google.com/?q=Trinity+Bible+Austin',
       );
 
-      final submitChurchBtn = find.text('Add Church');
-      await tester.ensureVisible(submitChurchBtn);
+      final saveChangesBtn = find.text('Save Changes');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -500),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(submitChurchBtn);
+      await tester.ensureVisible(saveChangesBtn);
       await tester.pumpAndSettle();
-
-      expect(find.text('Trinity Bible Church'), findsOneWidget);
+      await tester.tap(saveChangesBtn);
+      await tester.pumpAndSettle();
 
       final churches = await memberRepo.fetchChurches();
-      final added = churches.firstWhere(
+      final edited = churches.firstWhere(
         (c) => c.name == 'Trinity Bible Church',
       );
-      expect(added.churchDetails?.denomination, 'Non-Denominational');
-      expect(added.churchDetails?.address, '123 Main St, Austin, TX 78701');
-      expect(added.churchDetails?.phone, '(512) 555-0199');
-      expect(added.churchDetails?.websiteUrl, 'https://trinitybible.org');
+      expect(edited.churchDetails?.city, 'Austin, TX');
+      expect(edited.churchDetails?.denomination, 'Non-Denominational');
+      expect(edited.churchDetails?.address, '123 Main St, Austin, TX 78701');
+      expect(edited.churchDetails?.phone, '(512) 555-0199');
+      expect(edited.churchDetails?.websiteUrl, 'https://trinitybible.org');
       expect(
-        added.churchDetails?.googleBusinessUrl,
+        edited.churchDetails?.googleBusinessUrl,
         'https://maps.google.com/?q=Trinity+Bible+Austin',
       );
     },
