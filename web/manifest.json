@@ -1,11 +1,11 @@
 {
-    "name": "doctrine_discovered",
-    "short_name": "doctrine_discovered",
+    "name": "Doctrine Discovered",
+    "short_name": "Doctrine",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0D1522",
+    "theme_color": "#0D1522",
+    "description": "Explore, hone, and align your biblical doctrine in The Proving Ground.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
