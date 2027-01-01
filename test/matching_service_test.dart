@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:doctrine_discovered/data/sample_questions.dart';
@@ -6,6 +8,18 @@ import 'package:doctrine_discovered/models/question.dart';
 import 'package:doctrine_discovered/services/matching_service.dart';
 
 void main() {
+  group('MatchingService.applyConfidencePenalty', () {
+    test('dampens low-overlap matches by 1 / (n + 1)', () {
+      expect(MatchingService.applyConfidencePenalty(1.0, 0), 0.0);
+      expect(MatchingService.applyConfidencePenalty(1.0, 1), closeTo(0.5, 0.001));
+      expect(
+        MatchingService.applyConfidencePenalty(1.0, 5),
+        closeTo(5 / 6, 0.001),
+      );
+      expect(MatchingService.applyConfidencePenalty(0.0, 5), 0.0);
+    });
+  });
+
   group('MatchingService.calculateMatches', () {
     test(
       'gives 100% credit for own belief and 80% for acceptable alternatives without double-counting',
@@ -102,71 +116,109 @@ void main() {
 
   group('MatchingService.calculateProfileMatches', () {
     test(
-      'scores individuals and official staff equally with 100% own / 80% acceptable credit',
+      'computes asymmetric directional scores, geometric mutual score, and sort modes',
       () {
-        final spiritualGifts = sampleQuestions.firstWhere(
-          (q) => q.id == 'spiritual_gifts',
+        final twoQuestions = sampleQuestions.take(2).toList();
+        final q0 = twoQuestions[0].id;
+        final q1 = twoQuestions[1].id;
+
+        // Current user picks 0 on both, accepts 1 on q0.
+        final userResponses = <String, QuestionResponse>{
+          q0: const QuestionResponse(
+            myAnswerIndex: 0,
+            acceptableAnswerIndices: {1},
+            importance: QuestionImportance.very,
+          ),
+          q1: const QuestionResponse(
+            myAnswerIndex: 0,
+            importance: QuestionImportance.very,
+          ),
+        };
+
+        // Person A matches user strongly (100% on q1, 80% on q0 -> raw 0.90),
+        // but does NOT accept user's answer on q0 (0% on q0, 100% on q1 -> raw 0.50).
+        final asymmetricPerson = MatchProfile.person(
+          id: 'p_asymmetric',
+          name: 'Asymmetric Person',
+          subtitle: 'Austin, TX',
+          bio: 'Bio',
+          responses: {
+            q0: const QuestionResponse(
+              myAnswerIndex: 1,
+              importance: QuestionImportance.very,
+            ),
+            q1: const QuestionResponse(
+              myAnswerIndex: 0,
+              importance: QuestionImportance.very,
+            ),
+          },
         );
 
-        final exactPerson = MatchProfile.fromSingleAnswers(
-          id: 'p1',
-          name: 'Exact Match Person',
-          kind: MatchKind.person,
+        // Person B matches user slightly less (80% on q0, 100% on q1? Make it
+        // 80% on q0 & 80% on q1 -> raw 0.80), AND user also matches Person B at
+        // 80% on both (mutual higher than asymmetricPerson!).
+        final mutualPerson = MatchProfile.person(
+          id: 'p_mutual',
+          name: 'Mutual Person',
           subtitle: 'Austin, TX',
           bio: 'Bio',
-          answerSource: AnswerSource.individual,
-          answers: const {'spiritual_gifts': 2},
-        );
-        final acceptableStaffChurch = MatchProfile.fromSingleAnswers(
-          id: 'c1',
-          name: 'Acceptable Staff Church',
-          kind: MatchKind.church,
-          subtitle: 'Austin, TX',
-          bio: 'Bio',
-          answerSource: AnswerSource.officialStaff,
-          answers: const {'spiritual_gifts': 1},
-        );
-        final differentPerson = MatchProfile.fromSingleAnswers(
-          id: 'p2',
-          name: 'Different View Person',
-          kind: MatchKind.person,
-          subtitle: 'Austin, TX',
-          bio: 'Bio',
-          answerSource: AnswerSource.individual,
-          answers: const {'spiritual_gifts': 0},
-        );
-
-        final results = MatchingService.calculateProfileMatches(
-          questions: [spiritualGifts],
-          userResponses: const {
-            'spiritual_gifts': QuestionResponse(
-              myAnswerIndex: 2,
+          responses: {
+            q0: const QuestionResponse(
+              myAnswerIndex: 1,
+              acceptableAnswerIndices: {0},
+              importance: QuestionImportance.very,
+            ),
+            q1: const QuestionResponse(
+              myAnswerIndex: 0,
               acceptableAnswerIndices: {1},
               importance: QuestionImportance.very,
             ),
           },
-          profiles: [differentPerson, acceptableStaffChurch, exactPerson],
         );
 
-        expect(results[0].profile.id, 'p1');
-        expect(results[0].compatibility, closeTo(1.0, 0.001));
-        expect(results[1].profile.id, 'c1');
-        expect(results[1].compatibility, closeTo(0.8, 0.001));
-        expect(results[2].profile.id, 'p2');
-        expect(results[2].compatibility, closeTo(0.0, 0.001));
+        // Confidence penalty for 2 shared questions = 1/3 (~0.3333).
+        final resultsByMutual = MatchingService.calculateProfileMatches(
+          questions: twoQuestions,
+          userResponses: userResponses,
+          profiles: [asymmetricPerson, mutualPerson],
+          sortMode: MatchSortMode.mutual,
+        );
+
+        final asym = resultsByMutual.firstWhere(
+          (r) => r.profile.id == 'p_asymmetric',
+        );
+        expect(asym.rawMatchesYou, closeTo(0.90, 0.001));
+        expect(asym.rawYouMatchThem, closeTo(0.50, 0.001));
+        expect(asym.matchesYou, closeTo(0.90 - 1 / 3, 0.001));
+        expect(asym.youMatchThem, closeTo(0.50 - 1 / 3, 0.001));
+        expect(
+          asym.mutualMatch,
+          closeTo(math.sqrt(asym.matchesYou * asym.youMatchThem!), 0.001),
+        );
+
+        // Under Mutual sort, mutualPerson outranks asymmetricPerson.
+        expect(resultsByMutual.first.profile.id, 'p_mutual');
+
+        // Re-sorting by Matches You puts both tied on matchesYou (both 0.90 - 1/3),
+        // alphabetical tiebreaker puts Asymmetric Person first.
+        final resultsByMatchesYou = MatchingService.sortProfileMatches(
+          resultsByMutual,
+          MatchSortMode.matchesYou,
+        );
+        expect(resultsByMatchesYou.first.profile.id, 'p_asymmetric');
       },
     );
 
     test(
-      'compiles affiliated church member answers into weighted compatibility',
+      'compiles affiliated church member answers with confidence scaling',
       () {
         final spiritualGifts = sampleQuestions.firstWhere(
           (q) => q.id == 'spiritual_gifts',
         );
 
-        // 2 members answer 2 (100% match), 1 member answers 1 (80% match),
-        // 1 member answers 0 (0% match):
-        // Expected compatibility = (0.5 * 1.0) + (0.25 * 0.8) + (0.25 * 0.0) = 0.70
+        // 2 members answer 2 (100%), 1 answers 1 (80%), 1 answers 0 (0%):
+        // Raw = (0.5 * 1.0) + (0.25 * 0.8) = 0.70.
+        // With 1 shared question, confidence penalty = 1/2 = 0.50 -> adjusted = 0.20.
         final compiledChurch = MatchProfile.compiledFromMembers(
           id: 'c_compiled',
           name: 'Compiled Church',
@@ -180,10 +232,6 @@ void main() {
           ],
         );
 
-        expect(compiledChurch.answerSource, AnswerSource.compiledMembers);
-        expect(compiledChurch.affiliatedMemberCount, 4);
-        expect(compiledChurch.sourceLabel, 'Compiled · 4 members');
-
         final results = MatchingService.calculateProfileMatches(
           questions: [spiritualGifts],
           userResponses: const {
@@ -196,7 +244,56 @@ void main() {
           profiles: [compiledChurch],
         );
 
-        expect(results.single.compatibility, closeTo(0.70, 0.001));
+        final result = results.single;
+        expect(result.isTwoWay, isFalse);
+        expect(result.youMatchThem, isNull);
+        expect(result.sharedQuestionCount, 1);
+        expect(result.rawMatchesYou, closeTo(0.70, 0.001));
+        expect(result.matchesYou, closeTo(0.20, 0.001));
+        expect(result.mutualMatch, closeTo(0.20, 0.001));
+      },
+    );
+
+    test(
+      'calculates both official staff and compiled member scores on the same church',
+      () {
+        final spiritualGifts = sampleQuestions.firstWhere(
+          (q) => q.id == 'spiritual_gifts',
+        );
+
+        final dualChurch = MatchProfile.church(
+          id: 'c_dual',
+          name: 'Dual Score Church',
+          subtitle: 'Austin, TX · Reformed',
+          bio: 'Bio',
+          verificationStatus: ChurchVerificationStatus.claimed,
+          affiliatedMemberCount: 4,
+          // Official staff matches user's exact belief (option 2 -> 100% raw -> 50% adjusted for n=1)
+          officialAnswerDistributions: const {
+            'spiritual_gifts': {2: 1.0},
+          },
+          // Compiled members are split 50% exact (2) and 50% acceptable (1) -> 90% raw -> 40% adjusted
+          compiledAnswerDistributions: const {
+            'spiritual_gifts': {2: 0.5, 1: 0.5},
+          },
+        );
+
+        final results = MatchingService.calculateProfileMatches(
+          questions: [spiritualGifts],
+          userResponses: const {
+            'spiritual_gifts': QuestionResponse(
+              myAnswerIndex: 2,
+              acceptableAnswerIndices: {1},
+              importance: QuestionImportance.essential,
+            ),
+          },
+          profiles: [dualChurch],
+        );
+
+        final result = results.single;
+        expect(result.hasDualChurchScores, isTrue);
+        expect(result.officialMatchesYou, closeTo(0.50, 0.001));
+        expect(result.compiledMatchesYou, closeTo(0.40, 0.001));
       },
     );
   });

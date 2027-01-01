@@ -1,0 +1,66 @@
+name: Build & Deploy Flutter Web to Cloudflare Pages
+
+on:
+  push:
+    branches:
+      - preview
+      # Uncomment `main` once you create the `doctrine-discovered-prod`
+      # Cloudflare Pages project and attach your custom domain:
+      # - main
+  workflow_dispatch: # Lets you trigger a manual deploy from GitHub's UI
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true # Caches Flutter SDK & pub packages to save build minutes
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web (staging / preview)
+        if: github.ref_name != 'main'
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=staging \
+            --dart-define=APP_URL=https://testing.doctrinediscovered.app \
+            --dart-define=LANDING_URL=https://testing.doctrinediscovered.com
+
+      - name: Build Flutter Web (production / main)
+        if: github.ref_name == 'main'
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=production \
+            --dart-define=APP_URL=https://doctrinediscovered.app \
+            --dart-define=LANDING_URL=https://doctrinediscovered.com
+
+      - name: Deploy preview branch to staging (testing.doctrinediscovered.app)
+        if: github.ref_name != 'main'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Direct Upload Pages projects use `main` as their Production branch,
+          # so `--branch=main` publishes `preview` to doctrine-discovered.pages.dev
+          # and its attached custom domain (testing.doctrinediscovered.app).
+          command: pages deploy build/web --project-name=doctrine-discovered --branch=main
+
+      # - name: Deploy main branch to production (doctrinediscovered.app)
+      #   if: github.ref_name == 'main'
+      #   uses: cloudflare/wrangler-action@v3
+      #   with:
+      #     apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      #     accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      #     command: pages deploy build/web --project-name=doctrine-discovered-prod --branch=main

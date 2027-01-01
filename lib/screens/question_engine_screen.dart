@@ -1,19 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/sample_questions.dart';
 import '../models/question.dart';
+import '../models/question_feedback.dart';
+import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
 import 'results_screen.dart';
 
 class QuestionEngineScreen extends StatefulWidget {
   const QuestionEngineScreen({
     super.key,
+    required this.repository,
     required this.username,
-    this.questions = sampleQuestions,
+    required this.questions,
+    this.initialResponses = const {},
   });
 
+  final DoctrineRepository repository;
   final String username;
   final List<Question> questions;
+  final Map<String, QuestionResponse> initialResponses;
 
   @override
   State<QuestionEngineScreen> createState() => _QuestionEngineScreenState();
@@ -21,7 +26,14 @@ class QuestionEngineScreen extends StatefulWidget {
 
 class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   int _currentIndex = 0;
-  final Map<String, QuestionResponse> _responses = {};
+  late final Map<String, QuestionResponse> _responses;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _responses = Map<String, QuestionResponse>.of(widget.initialResponses);
+  }
 
   Question get _currentQuestion => widget.questions[_currentIndex];
   bool get _isFirstQuestion => _currentIndex == 0;
@@ -36,8 +48,6 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
           myAnswerIndex: optionIndex,
         );
       } else {
-        // Remove the newly chosen own answer from acceptable alternatives so
-        // it can never appear in both lists.
         final updatedAcceptable = {...existing.acceptableAnswerIndices}
           ..remove(optionIndex);
         _responses[_currentQuestion.id] = existing.copyWith(
@@ -74,34 +84,97 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   }
 
   void _handlePrevious() {
-    if (_isFirstQuestion) return;
+    if (_isFirstQuestion || _isSaving) return;
     setState(() {
       _currentIndex--;
     });
   }
 
-  void _handleNext() {
-    if (_currentResponse == null) return;
+  Future<void> _finishAssessment() async {
+    setState(() {
+      _isSaving = true;
+    });
 
-    if (_isLastQuestion) {
-      final matches = MatchingService.calculateMatches(
-        questions: widget.questions,
-        responses: _responses,
+    try {
+      await widget.repository.saveUserResponses(
+        _responses,
+        allQuestionIds: [for (final q in widget.questions) q.id],
       );
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute<void>(
-          builder: (context) => ResultsScreen(
-            username: widget.username,
-            matches: matches,
-            questions: widget.questions,
-            userResponses: Map<String, QuestionResponse>.unmodifiable(
-              _responses,
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not sync answers to the cloud right now; showing local results.',
             ),
           ),
+        );
+      }
+    }
+
+    if (!mounted) return;
+
+    final matches = MatchingService.calculateMatches(
+      questions: widget.questions,
+      responses: _responses,
+    );
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute<void>(
+        builder: (context) => ResultsScreen(
+          repository: widget.repository,
+          username: widget.username,
+          matches: matches,
+          questions: widget.questions,
+          userResponses: Map<String, QuestionResponse>.unmodifiable(
+            _responses,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openFeedbackSheet() async {
+    final submitted = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => _QuestionFeedbackSheet(
+        repository: widget.repository,
+        question: _currentQuestion,
+      ),
+    );
+
+    if (submitted == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Thanks! Your feedback was sent to the admins.'),
         ),
       );
+    }
+  }
+
+  Future<void> _handleSkip() async {
+    if (_isSaving) return;
+    setState(() {
+      _responses.remove(_currentQuestion.id);
+    });
+
+    if (_isLastQuestion) {
+      await _finishAssessment();
+      return;
+    }
+
+    setState(() {
+      _currentIndex++;
+    });
+  }
+
+  Future<void> _handleNext() async {
+    if (_currentResponse == null || _isSaving) return;
+
+    if (_isLastQuestion) {
+      await _finishAssessment();
       return;
     }
 
@@ -121,6 +194,12 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
       appBar: AppBar(
         title: Text('Question ${_currentIndex + 1} of $totalQuestions'),
         centerTitle: true,
+        actions: [
+          TextButton(
+            onPressed: _isSaving ? null : _handleSkip,
+            child: const Text('Skip'),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
@@ -136,16 +215,34 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Chip(
-                            label: Text(_currentQuestion.topic),
-                            avatar: Icon(
-                              Icons.auto_stories_outlined,
-                              size: 18,
-                              color: theme.colorScheme.primary,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            Chip(
+                              label: Text(_currentQuestion.topic),
+                              avatar: Icon(
+                                Icons.auto_stories_outlined,
+                                size: 18,
+                                color: theme.colorScheme.primary,
+                              ),
                             ),
-                          ),
+                            if (_currentQuestion.isCommunitySubmitted)
+                              Chip(
+                                label: Text(
+                                  'By ${_currentQuestion.submittedBy}',
+                                ),
+                                avatar: const Icon(
+                                  Icons.people_outline,
+                                  size: 18,
+                                ),
+                              ),
+                            ActionChip(
+                              avatar: const Icon(Icons.flag_outlined, size: 16),
+                              label: const Text('Feedback / Flag'),
+                              onPressed: _isSaving ? null : _openFeedbackSheet,
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -381,7 +478,9 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                     children: [
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: _isFirstQuestion ? null : _handlePrevious,
+                          onPressed: _isFirstQuestion || _isSaving
+                              ? null
+                              : _handlePrevious,
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 16),
                           ),
@@ -391,16 +490,213 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: ElevatedButton(
-                          onPressed: response == null ? null : _handleNext,
+                          onPressed: response == null || _isSaving
+                              ? null
+                              : _handleNext,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: theme.colorScheme.primary,
                             foregroundColor: theme.colorScheme.onPrimary,
                             padding: const EdgeInsets.symmetric(vertical: 16),
                           ),
-                          child: Text(_isLastQuestion ? 'See Results' : 'Next'),
+                          child: _isSaving
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(_isLastQuestion ? 'See Results' : 'Next'),
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuestionFeedbackSheet extends StatefulWidget {
+  const _QuestionFeedbackSheet({
+    required this.repository,
+    required this.question,
+  });
+
+  final DoctrineRepository repository;
+  final Question question;
+
+  @override
+  State<_QuestionFeedbackSheet> createState() => _QuestionFeedbackSheetState();
+}
+
+class _QuestionFeedbackSheetState extends State<_QuestionFeedbackSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _commentController = TextEditingController();
+  QuestionFeedbackCategory _selectedCategory =
+      QuestionFeedbackCategory.generalWording;
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
+
+    try {
+      await widget.repository.submitQuestionFeedback(
+        questionId: widget.question.id,
+        category: _selectedCategory,
+        comment: _commentController.text,
+      );
+      if (mounted) {
+        Navigator.pop(context, true);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not submit feedback right now.'),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Question Feedback & Flagging',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Topic: ${widget.question.topic}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                for (final category in QuestionFeedbackCategory.values)
+                  Card(
+                    elevation: 0,
+                    clipBehavior: Clip.antiAlias,
+                    margin: const EdgeInsets.only(bottom: 8),
+                    color: _selectedCategory == category
+                        ? theme.colorScheme.primaryContainer
+                        : theme.colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: _selectedCategory == category
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: InkWell(
+                      onTap: _isSubmitting
+                          ? null
+                          : () {
+                              setState(() => _selectedCategory = category);
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              _selectedCategory == category
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                              color: _selectedCategory == category
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.outline,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    category.label,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    category.description,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _commentController,
+                  maxLines: 3,
+                  minLines: 2,
+                  decoration: InputDecoration(
+                    labelText:
+                        _selectedCategory ==
+                            QuestionFeedbackCategory.generalWording
+                        ? 'Your Feedback *'
+                        : 'Details / Suggested Wording (optional)',
+                    hintText:
+                        'Share what feels unclear, leading, or how it could be worded better...',
+                  ),
+                  validator: (value) {
+                    if (_selectedCategory ==
+                            QuestionFeedbackCategory.generalWording &&
+                        (value == null || value.trim().length < 5)) {
+                      return 'Please include a short note explaining your feedback.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: _isSubmitting ? null : _handleSubmit,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary,
+                    foregroundColor: theme.colorScheme.onPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  icon: const Icon(Icons.send_outlined),
+                  label: Text(
+                    _isSubmitting ? 'Submitting...' : 'Submit Feedback',
                   ),
                 ),
               ],

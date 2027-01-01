@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/question.dart';
+import '../repositories/doctrine_repository.dart';
 import '../services/matching_service.dart';
 import 'match_discovery_screen.dart';
 import 'question_engine_screen.dart';
@@ -8,12 +9,14 @@ import 'question_engine_screen.dart';
 class ResultsScreen extends StatelessWidget {
   const ResultsScreen({
     super.key,
+    required this.repository,
     required this.username,
     required this.matches,
     required this.questions,
     required this.userResponses,
   });
 
+  final DoctrineRepository repository;
   final String username;
   final List<TraditionMatch> matches;
   final List<Question> questions;
@@ -24,8 +27,10 @@ class ResultsScreen extends StatelessWidget {
       context,
       MaterialPageRoute<void>(
         builder: (context) => QuestionEngineScreen(
+          repository: repository,
           username: username,
           questions: questions,
+          initialResponses: userResponses,
         ),
       ),
     );
@@ -36,6 +41,7 @@ class ResultsScreen extends StatelessWidget {
       context,
       MaterialPageRoute<void>(
         builder: (context) => MatchDiscoveryScreen(
+          repository: repository,
           username: username,
           questions: questions,
           userResponses: userResponses,
@@ -126,7 +132,7 @@ class ResultsScreen extends StatelessWidget {
                             ),
                           ] else
                             Text(
-                              'Every question was marked Irrelevant. Retake the assessment and raise the importance slider on topics that matter to you.',
+                              'Every question was marked Irrelevant or skipped. Retake the assessment and raise the importance slider on topics that matter to you.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onPrimaryContainer,
                               ),
