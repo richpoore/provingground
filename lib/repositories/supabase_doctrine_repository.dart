@@ -630,6 +630,9 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
           (row['affiliated_member_count'] as num?)?.toInt() ?? 0,
       createdBy: row['created_by'] as String?,
       claimedBy: row['claimed_by'] as String?,
+      parentChurchId: row['parent_church_id'] as String?,
+      allowCommunityCampuses:
+          row['allow_community_campuses'] as bool? ?? true,
       churchDetails: ChurchDetails(
         address: row['address'] as String? ?? '',
         city: row['city'] as String? ?? '',
@@ -648,7 +651,8 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   static const String _churchSelectColumns =
       'id, name, address, city, state, zip_code, subtitle, bio, denomination, '
       'phone, website_url, google_business_url, verification_status, '
-      'affiliated_member_count, created_by, claimed_by, '
+      'affiliated_member_count, created_by, claimed_by, parent_church_id, '
+      'allow_community_campuses, '
       'church_answers(source_type, question_id, option_index, answer_count)';
 
   String _buildChurchSubtitle({
@@ -673,9 +677,21 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .select(_churchSelectColumns)
         .order('name', ascending: true);
 
-    return (churchRows as List<dynamic>)
+    final rawChurches = (churchRows as List<dynamic>)
         .map((raw) => _mapChurchRow(raw as Map<String, dynamic>))
         .toList();
+
+    final byId = <String, MatchProfile>{
+      for (final church in rawChurches) church.id: church,
+    };
+
+    return rawChurches.map((church) {
+      final parentId = church.parentChurchId;
+      if (parentId != null && byId.containsKey(parentId)) {
+        return church.withInheritedParent(byId[parentId]!);
+      }
+      return church;
+    }).toList();
   }
 
   @override
@@ -690,6 +706,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
     required bool affiliateCreator,
   }) async {
     final session = _currentSession ?? await restoreSession();
@@ -729,6 +746,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
           'website_url': websiteUrl.trim(),
           'google_business_url': googleBusinessUrl.trim(),
           'bio': bio.trim(),
+          'parent_church_id': ?parentChurchId,
           'answer_source': 'compiled_members',
           'verification_status': 'unverified',
           'affiliated_member_count': 0,
@@ -771,6 +789,9 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
+    bool updateParentChurch = false,
+    bool? allowCommunityCampuses,
   }) async {
     final trimmedName = name.trim();
     final trimmedCity = city.trim();
@@ -782,22 +803,27 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       denomination: trimmedDenomination,
     );
 
-    await _client
-        .from('churches')
-        .update({
-          'name': trimmedName,
-          'address': address.trim(),
-          'city': trimmedCity,
-          'state': trimmedState,
-          'zip_code': zipCode.trim(),
-          'subtitle': computedSubtitle,
-          'denomination': trimmedDenomination,
-          'phone': phone.trim(),
-          'website_url': websiteUrl.trim(),
-          'google_business_url': googleBusinessUrl.trim(),
-          'bio': bio.trim(),
-        })
-        .eq('id', churchId);
+    final updates = <String, dynamic>{
+      'name': trimmedName,
+      'address': address.trim(),
+      'city': trimmedCity,
+      'state': trimmedState,
+      'zip_code': zipCode.trim(),
+      'subtitle': computedSubtitle,
+      'denomination': trimmedDenomination,
+      'phone': phone.trim(),
+      'website_url': websiteUrl.trim(),
+      'google_business_url': googleBusinessUrl.trim(),
+      'bio': bio.trim(),
+    };
+    if (updateParentChurch) {
+      updates['parent_church_id'] = parentChurchId;
+    }
+    if (allowCommunityCampuses != null) {
+      updates['allow_community_campuses'] = allowCommunityCampuses;
+    }
+
+    await _client.from('churches').update(updates).eq('id', churchId);
 
     final refreshed = await _client
         .from('churches')

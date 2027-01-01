@@ -319,8 +319,22 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     }
   }
 
+  List<MatchProfile> _resolvedProfiles() {
+    final churchesById = <String, MatchProfile>{
+      for (final p in _profiles)
+        if (p.kind == MatchKind.church) p.id: p,
+    };
+    return _profiles.map((p) {
+      final parentId = p.parentChurchId;
+      if (parentId != null && churchesById.containsKey(parentId)) {
+        return p.withInheritedParent(churchesById[parentId]!);
+      }
+      return p;
+    }).toList(growable: false);
+  }
+
   @override
-  Future<List<MatchProfile>> fetchChurches() async => _profiles
+  Future<List<MatchProfile>> fetchChurches() async => _resolvedProfiles()
       .where((p) => p.kind == MatchKind.church)
       .toList(growable: false);
 
@@ -336,8 +350,23 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
     required bool affiliateCreator,
   }) async {
+    if (parentChurchId != null) {
+      final parentIdx = _profiles.indexWhere((p) => p.id == parentChurchId);
+      if (parentIdx == -1) {
+        throw StateError('Parent church not found.');
+      }
+      final parent = _profiles[parentIdx];
+      final currentUser = _session != null ? await fetchCurrentProfile() : null;
+      if (!parent.canAddCampusBy(currentUser)) {
+        throw StateError(
+          'This parent church does not allow community members to add campuses.',
+        );
+      }
+    }
+
     final compiledDist = affiliateCreator
         ? <String, Map<int, double>>{
             for (final entry in _responses.entries)
@@ -364,6 +393,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       verificationStatus: ChurchVerificationStatus.unverified,
       affiliatedMemberCount: affiliateCreator ? 1 : 0,
       createdBy: _session?.userId,
+      parentChurchId: parentChurchId,
       churchDetails: ChurchDetails(
         address: address.trim(),
         city: trimmedCity,
@@ -377,10 +407,40 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       compiledAnswerDistributions: compiledDist,
     );
     _profiles.add(church);
+
     if (affiliateCreator) {
       _affiliatedChurchId = church.id;
+      if (parentChurchId != null) {
+        final parentIdx = _profiles.indexWhere((p) => p.id == parentChurchId);
+        if (parentIdx != -1) {
+          final parent = _profiles[parentIdx];
+          final mergedCompiled = <String, Map<int, double>>{
+            ...parent.compiledAnswerDistributions,
+            for (final entry in compiledDist.entries)
+              if (!parent.compiledAnswerDistributions.containsKey(entry.key))
+                entry.key: entry.value,
+          };
+          _profiles[parentIdx] = MatchProfile.church(
+            id: parent.id,
+            name: parent.name,
+            subtitle: parent.subtitle,
+            bio: parent.bio,
+            verificationStatus:
+                parent.verificationStatus ?? ChurchVerificationStatus.unverified,
+            affiliatedMemberCount: (parent.affiliatedMemberCount ?? 0) + 1,
+            createdBy: parent.createdBy,
+            claimedBy: parent.claimedBy,
+            parentChurchId: parent.parentChurchId,
+            allowCommunityCampuses: parent.allowCommunityCampuses,
+            churchDetails: parent.churchDetails,
+            officialAnswerDistributions: parent.officialAnswerDistributions,
+            compiledAnswerDistributions: mergedCompiled,
+          );
+        }
+      }
     }
-    return church;
+
+    return _resolvedProfiles().firstWhere((p) => p.id == church.id);
   }
 
   @override
@@ -396,12 +456,36 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
+    bool updateParentChurch = false,
+    bool? allowCommunityCampuses,
   }) async {
     final idx = _profiles.indexWhere((p) => p.id == churchId);
     if (idx == -1) {
       throw StateError('Church not found.');
     }
     final existing = _profiles[idx];
+
+    final effectiveParentId = updateParentChurch
+        ? parentChurchId
+        : existing.parentChurchId;
+
+    if (updateParentChurch &&
+        effectiveParentId != null &&
+        effectiveParentId != existing.parentChurchId) {
+      final parentIdx = _profiles.indexWhere((p) => p.id == effectiveParentId);
+      if (parentIdx == -1 || effectiveParentId == churchId) {
+        throw StateError('Invalid parent church.');
+      }
+      final parent = _profiles[parentIdx];
+      final currentUser = _session != null ? await fetchCurrentProfile() : null;
+      if (!parent.canAddCampusBy(currentUser)) {
+        throw StateError(
+          'This parent church does not allow community members to add campuses.',
+        );
+      }
+    }
+
     final trimmedCity = city.trim();
     final trimmedState = state.trim();
     final trimmedDenom = denomination.trim();
@@ -423,6 +507,9 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       affiliatedMemberCount: existing.affiliatedMemberCount ?? 0,
       createdBy: existing.createdBy,
       claimedBy: existing.claimedBy,
+      parentChurchId: effectiveParentId,
+      allowCommunityCampuses:
+          allowCommunityCampuses ?? existing.allowCommunityCampuses,
       churchDetails: ChurchDetails(
         address: address.trim(),
         city: trimmedCity,
@@ -437,12 +524,12 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       compiledAnswerDistributions: existing.compiledAnswerDistributions,
     );
     _profiles[idx] = updated;
-    return updated;
+    return _resolvedProfiles().firstWhere((p) => p.id == churchId);
   }
 
   @override
   Future<List<MatchProfile>> fetchMatchProfiles() async =>
-      List<MatchProfile>.unmodifiable(_profiles);
+      List<MatchProfile>.unmodifiable(_resolvedProfiles());
 
   @override
   Future<Set<String>> fetchConnectedIds() async => Set<String>.of(_connectedIds);

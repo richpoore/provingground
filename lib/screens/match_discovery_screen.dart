@@ -117,7 +117,21 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
     }
   }
 
+  List<MatchProfile> get _allChurches => _allResults
+      .where((r) => r.profile.kind == MatchKind.church)
+      .map((r) => r.profile)
+      .toList();
+
+  List<ProfileMatchResult> _campusesFor(String parentChurchId) => _allResults
+      .where(
+        (r) =>
+            r.profile.kind == MatchKind.church &&
+            r.profile.parentChurchId == parentChurchId,
+      )
+      .toList();
+
   Future<void> _openDetail(ProfileMatchResult result) async {
+    final parentId = result.profile.id;
     final churchUpdated = await Navigator.push<bool>(
       context,
       MaterialPageRoute<bool>(
@@ -127,6 +141,14 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
           onToggleConnected: () => _toggleConnected(result.profile),
           repository: widget.repository,
           currentUser: _currentUser,
+          campusResults: _campusesFor(parentId),
+          allChurches: _allChurches,
+          connectedIds: _connectedIds,
+          onToggleProfileConnected: _toggleConnected,
+          onRefreshCampuses: () async {
+            await _loadMatches();
+            return _campusesFor(parentId);
+          },
         ),
       ),
     );
@@ -136,17 +158,13 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
   }
 
   Future<void> _openAddChurch() async {
-    final existingChurches = _allResults
-        .where((r) => r.profile.kind == MatchKind.church)
-        .map((r) => r.profile)
-        .toList();
-
     final created = await Navigator.push<MatchProfile?>(
       context,
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: widget.repository,
-          existingChurches: existingChurches,
+          existingChurches: _allChurches,
+          currentUser: _currentUser,
         ),
       ),
     );
@@ -210,6 +228,9 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
             final mutualPercent = (result.mutualMatch * 100).round();
             final isConnected = _connectedIds.contains(profile.id);
             final isChurch = profile.kind == MatchKind.church;
+            final campuses = isChurch
+                ? _campusesFor(profile.id)
+                : const <ProfileMatchResult>[];
             final sharedLabel = result.sharedQuestionCount == 1
                 ? '1 shared question'
                 : '${result.sharedQuestionCount} shared questions';
@@ -339,6 +360,19 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                             ),
                             label: Text(profile.sourceLabel),
                           ),
+                          if (isChurch && campuses.isNotEmpty)
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              avatar: const Icon(
+                                Icons.account_tree_outlined,
+                                size: 16,
+                              ),
+                              label: Text(
+                                campuses.length == 1
+                                    ? '1 campus'
+                                    : '${campuses.length} campuses',
+                              ),
+                            ),
                           Chip(
                             visualDensity: VisualDensity.compact,
                             avatar: const Icon(Icons.quiz_outlined, size: 16),
@@ -379,10 +413,20 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final churchResults = _allResults
+    final churchIds = _allResults
+        .where((r) => r.profile.kind == MatchKind.church)
+        .map((r) => r.profile.id)
+        .toSet();
+    bool isGroupedCampus(ProfileMatchResult r) =>
+        r.profile.isCampus && churchIds.contains(r.profile.parentChurchId);
+
+    final topLevelResults = _allResults
+        .where((r) => !isGroupedCampus(r))
+        .toList();
+    final churchResults = topLevelResults
         .where((r) => r.profile.kind == MatchKind.church)
         .toList();
-    final personResults = _allResults
+    final personResults = topLevelResults
         .where((r) => r.profile.kind == MatchKind.person)
         .toList();
 
@@ -477,7 +521,7 @@ class _MatchDiscoveryScreenState extends State<MatchDiscoveryScreen> {
                       children: [
                         _buildMatchList(
                           context,
-                          _allResults,
+                          topLevelResults,
                           emptyMessage: 'No matches available yet.',
                         ),
                         _buildMatchList(

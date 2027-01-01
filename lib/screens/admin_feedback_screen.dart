@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/match_profile.dart';
 import '../models/question.dart';
 import '../models/question_feedback.dart';
+import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
 import 'add_church_screen.dart';
 import 'submit_question_screen.dart';
@@ -25,6 +26,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
   List<QuestionFeedback> _feedback = const [];
   List<Question> _questions = const [];
   List<MatchProfile> _churches = const [];
+  UserProfile? _currentUser;
   bool _onlyOpen = true;
   bool _isLoading = true;
   String? _loadError;
@@ -46,12 +48,14 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
         widget.repository.fetchAllQuestionFeedback(),
         widget.repository.fetchQuestions(),
         widget.repository.fetchChurches(),
+        widget.repository.fetchCurrentProfile(),
       ]);
       if (!mounted) return;
       setState(() {
         _feedback = results[0] as List<QuestionFeedback>;
         _questions = results[1] as List<Question>;
         _churches = results[2] as List<MatchProfile>;
+        _currentUser = results[3] as UserProfile;
         _isLoading = false;
       });
     } catch (_) {
@@ -69,7 +73,9 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: widget.repository,
+          existingChurches: _churches,
           initialChurch: church,
+          currentUser: _currentUser,
         ),
       ),
     );
@@ -85,6 +91,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
         builder: (context) => AddChurchScreen(
           repository: widget.repository,
           existingChurches: _churches,
+          currentUser: _currentUser,
           defaultAffiliate: false,
         ),
       ),
@@ -500,6 +507,18 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                             church.subtitle;
                         final denom =
                             church.churchDetails?.denomination ?? '';
+                        MatchProfile? parentChurch;
+                        if (church.parentChurchId != null) {
+                          for (final c in _churches) {
+                            if (c.id == church.parentChurchId) {
+                              parentChurch = c;
+                              break;
+                            }
+                          }
+                        }
+                        final campusCount = _churches
+                            .where((c) => c.parentChurchId == church.id)
+                            .length;
 
                         return Card(
                           elevation: 0,
@@ -514,7 +533,11 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                               horizontal: 16,
                               vertical: 8,
                             ),
-                            leading: const Icon(Icons.church_outlined),
+                            leading: Icon(
+                              church.isCampus
+                                  ? Icons.location_on_outlined
+                                  : Icons.church_outlined,
+                            ),
                             title: Text(
                               church.name,
                               style: const TextStyle(
@@ -524,6 +547,14 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                             subtitle: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                if (parentChurch != null)
+                                  Text(
+                                    'Campus of ${parentChurch.name}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: theme.colorScheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
                                 if (location.isNotEmpty || denom.isNotEmpty)
                                   Text(
                                     [
@@ -536,6 +567,11 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                                   [
                                     ?status,
                                     church.sourceLabel,
+                                    if (campusCount > 0)
+                                      '$campusCount ${campusCount == 1 ? 'campus' : 'campuses'}',
+                                    if (!church.isCampus &&
+                                        !church.allowCommunityCampuses)
+                                      'Campuses locked',
                                   ].join(' · '),
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,

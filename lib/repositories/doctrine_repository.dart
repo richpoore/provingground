@@ -132,6 +132,7 @@ abstract class DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
     required bool affiliateCreator,
   });
 
@@ -147,6 +148,9 @@ abstract class DoctrineRepository {
     String websiteUrl = '',
     String googleBusinessUrl = '',
     String bio = '',
+    String? parentChurchId,
+    bool updateParentChurch = false,
+    bool? allowCommunityCampuses,
   });
 
   Future<List<MatchProfile>> fetchMatchProfiles();

@@ -16,6 +16,12 @@ class MatchDetailScreen extends StatefulWidget {
     required this.onToggleConnected,
     this.repository,
     this.currentUser,
+    this.campusResults = const [],
+    this.parentChurch,
+    this.allChurches = const [],
+    this.connectedIds = const {},
+    this.onToggleProfileConnected,
+    this.onRefreshCampuses,
   });
 
   final ProfileMatchResult result;
@@ -24,6 +30,25 @@ class MatchDetailScreen extends StatefulWidget {
   final DoctrineRepository? repository;
   final UserProfile? currentUser;
 
+  /// Child campuses belonging to this church (non-empty for multi-campus parent
+  /// churches).
+  final List<ProfileMatchResult> campusResults;
+
+  /// Parent church when this screen is displaying a campus.
+  final MatchProfile? parentChurch;
+
+  /// Full church list passed into [AddChurchScreen] for editing/adding campuses.
+  final List<MatchProfile> allChurches;
+
+  /// Currently saved/connected profile IDs (used when opening a child campus).
+  final Set<String> connectedIds;
+
+  /// Toggles connection state for an arbitrary child campus profile.
+  final Future<void> Function(MatchProfile profile)? onToggleProfileConnected;
+
+  /// Refreshes parent matches and returns updated child campus results.
+  final Future<List<ProfileMatchResult>> Function()? onRefreshCampuses;
+
   @override
   State<MatchDetailScreen> createState() => _MatchDetailScreenState();
 }
@@ -31,6 +56,8 @@ class MatchDetailScreen extends StatefulWidget {
 class _MatchDetailScreenState extends State<MatchDetailScreen> {
   late bool _isConnected;
   late MatchProfile _profile;
+  late List<ProfileMatchResult> _campuses;
+  late Set<String> _connectedIds;
   bool _churchWasUpdated = false;
 
   @override
@@ -38,10 +65,19 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     super.initState();
     _isConnected = widget.isConnected;
     _profile = widget.result.profile;
+    _campuses = List<ProfileMatchResult>.of(widget.campusResults);
+    _connectedIds = Set<String>.of(widget.connectedIds);
   }
 
   bool get _canEditChurch =>
-      widget.repository != null && _profile.canBeEditedBy(widget.currentUser);
+      widget.repository != null &&
+      _profile.canBeEditedBy(
+        widget.currentUser,
+        parentChurch: widget.parentChurch,
+      );
+
+  bool get _canAddCampus =>
+      widget.repository != null && _profile.canAddCampusBy(widget.currentUser);
 
   Future<void> _openEditChurch() async {
     final repo = widget.repository;
@@ -52,16 +88,89 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: repo,
+          existingChurches: widget.allChurches,
           initialChurch: _profile,
+          currentUser: widget.currentUser,
         ),
       ),
     );
 
     if (updated != null && mounted) {
+      final parent = widget.parentChurch;
+      final resolved =
+          parent != null && updated.parentChurchId == parent.id
+          ? updated.withInheritedParent(parent)
+          : updated;
       setState(() {
-        _profile = updated;
+        _profile = resolved;
         _churchWasUpdated = true;
       });
+    }
+  }
+
+  Future<void> _openAddCampus() async {
+    final repo = widget.repository;
+    if (repo == null) return;
+
+    final created = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: repo,
+          existingChurches: widget.allChurches,
+          initialParentChurchId: _profile.id,
+          currentUser: widget.currentUser,
+        ),
+      ),
+    );
+
+    if (created != null && mounted) {
+      _churchWasUpdated = true;
+      if (widget.onRefreshCampuses != null) {
+        final refreshed = await widget.onRefreshCampuses!();
+        if (!mounted) return;
+        setState(() {
+          _campuses = refreshed;
+        });
+      }
+    }
+  }
+
+  Future<void> _openCampusDetail(ProfileMatchResult campusResult) async {
+    final campusProfile = campusResult.profile;
+    final updated = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute<bool>(
+        builder: (context) => MatchDetailScreen(
+          result: campusResult,
+          isConnected: _connectedIds.contains(campusProfile.id),
+          onToggleConnected: () {
+            setState(() {
+              if (_connectedIds.contains(campusProfile.id)) {
+                _connectedIds.remove(campusProfile.id);
+              } else {
+                _connectedIds.add(campusProfile.id);
+              }
+            });
+            widget.onToggleProfileConnected?.call(campusProfile);
+          },
+          repository: widget.repository,
+          currentUser: widget.currentUser,
+          parentChurch: _profile,
+          allChurches: widget.allChurches,
+        ),
+      ),
+    );
+
+    if (updated == true && mounted) {
+      _churchWasUpdated = true;
+      if (widget.onRefreshCampuses != null) {
+        final refreshed = await widget.onRefreshCampuses!();
+        if (!mounted) return;
+        setState(() {
+          _campuses = refreshed;
+        });
+      }
     }
   }
 
@@ -193,6 +302,94 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => _openExternalLink(details.googleBusinessUrl),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCampusesCard(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(
+                  _campuses.isEmpty
+                      ? 'Campuses'
+                      : 'Campuses (${_campuses.length})',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                if (_canAddCampus)
+                  TextButton.icon(
+                    onPressed: _openAddCampus,
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                    label: const Text('Add Campus'),
+                  ),
+              ],
+            ),
+            if (_campuses.isEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Is this a multi-campus church? Add its campus locations so members can match with and affiliate under a specific campus.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              for (final campusResult in _campuses) ...[
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: Text(
+                    campusResult.profile.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    [
+                      if (campusResult.profile.churchDetails?.cityStateZip
+                              .isNotEmpty ==
+                          true)
+                        campusResult.profile.churchDetails!.cityStateZip
+                      else if (campusResult.profile.subtitle.isNotEmpty)
+                        campusResult.profile.subtitle,
+                      '${campusResult.profile.affiliatedMemberCount ?? 0} ${(campusResult.profile.affiliatedMemberCount ?? 0) == 1 ? 'member' : 'members'}',
+                      if (campusResult.sharedQuestionCount > 0)
+                        '${(campusResult.matchesYou * 100).round()}% match',
+                    ].join(' · '),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openCampusDetail(campusResult),
+                ),
+              ],
+              if (!_profile.allowCommunityCampuses) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Campus additions are managed by church staff.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       ),
@@ -487,6 +684,32 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ),
                             ],
                           ),
+                          if (profile.isCampus &&
+                              widget.parentChurch != null) ...[
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.account_tree_outlined,
+                                  size: 16,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Campus of ${widget.parentChurch!.name} · Official beliefs inherited from parent church',
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: theme
+                                              .colorScheme
+                                              .onPrimaryContainer,
+                                        ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                           if (profile.bio.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             Text(
@@ -626,6 +849,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       (profile.personDetails?.hasAnyInfo ?? false)) ...[
                     const SizedBox(height: 16),
                     _buildPersonDetailsCard(context, profile.personDetails!),
+                  ],
+                  if (isChurch &&
+                      !profile.isCampus &&
+                      (_campuses.isNotEmpty || _canAddCampus)) ...[
+                    const SizedBox(height: 16),
+                    _buildCampusesCard(context),
                   ],
                   const SizedBox(height: 16),
                   ElevatedButton.icon(

@@ -587,4 +587,143 @@ void main() {
       expect(adminProfile.affiliatedChurchId, isNull);
     },
   );
+
+  testWidgets(
+    'supports multi-campus churches: adding a campus, grouping under parent, inheriting official beliefs, and locking community campuses',
+    (WidgetTester tester) async {
+      final repo = InMemoryDoctrineRepository(initialRole: UserRole.member);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
+
+      // Sign in as a regular member and answer Question 1 so Matches unlocks.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'campusmember@example.org',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Start Question Engine'));
+      await tester.pumpAndSettle();
+
+      final firstOpt = find.text(sampleQuestions.first.options.first.text);
+      await tester.ensureVisible(firstOpt);
+      await tester.pumpAndSettle();
+      await tester.tap(firstOpt);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      for (var i = 1; i < sampleQuestions.length; i++) {
+        await tester.tap(find.text('Skip'));
+        await tester.pumpAndSettle();
+      }
+
+      // Open Discover Matches -> Churches tab.
+      final exploreBtn = find.text('Explore Matches (Churches & People)');
+      await tester.ensureVisible(exploreBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(exploreBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Churches'));
+      await tester.pumpAndSettle();
+
+      // Tap Grace Covenant Church (official staff church) and add a campus.
+      await tester.tap(find.text('Grace Covenant Church'));
+      await tester.pumpAndSettle();
+
+      final addCampusBtn = find.text('Add Campus');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -600),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(addCampusBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addCampusBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add a Campus'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Campus Name *'),
+        'Grace Covenant — North Campus',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'City *'),
+        'San Antonio',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'State *'),
+        'TX',
+      );
+
+      final submitCampusBtn = find.text('Add Campus');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -900),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submitCampusBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitCampusBtn);
+      await tester.pumpAndSettle();
+
+      // Parent detail screen immediately displays the new campus under Campuses (1).
+      expect(find.text('Campuses (1)'), findsOneWidget);
+      expect(find.text('Grace Covenant — North Campus'), findsOneWidget);
+
+      // Verify campus inherited official staff answers from parent church.
+      final churches = await repo.fetchChurches();
+      final northCampus = churches.firstWhere(
+        (c) => c.name == 'Grace Covenant — North Campus',
+      );
+      expect(northCampus.isCampus, isTrue);
+      expect(northCampus.hasOfficialAnswers, isTrue);
+
+      // Tap the campus to open its own detail screen.
+      await tester.tap(find.text('Grace Covenant — North Campus'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Campus of Grace Covenant Church'),
+        findsOneWidget,
+      );
+
+      // Navigate back to Discover Matches: campus is grouped under parent (not a duplicate card).
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 campus'), findsOneWidget);
+      expect(find.text('Grace Covenant — North Campus'), findsNothing);
+
+      // Verify parent lock blocks non-admin community campus creation.
+      final grace = churches.firstWhere(
+        (c) => c.name == 'Grace Covenant Church',
+      );
+      await repo.updateChurch(
+        churchId: grace.id,
+        name: grace.name,
+        city: grace.churchDetails?.city ?? 'Austin',
+        state: grace.churchDetails?.state ?? 'TX',
+        allowCommunityCampuses: false,
+      );
+
+      await expectLater(
+        repo.createChurch(
+          name: 'Unauthorized Campus',
+          city: 'Austin',
+          state: 'TX',
+          parentChurchId: grace.id,
+          affiliateCreator: false,
+        ),
+        throwsStateError,
+      );
+    },
+  );
 }

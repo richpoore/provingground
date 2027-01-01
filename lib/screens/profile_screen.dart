@@ -177,6 +177,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return null;
   }
 
+  MatchProfile? _parentFor(MatchProfile church) {
+    final parentId = church.parentChurchId;
+    if (parentId == null) return null;
+    for (final candidate in _churches) {
+      if (candidate.id == parentId) return candidate;
+    }
+    return null;
+  }
+
+  String _churchSubtitleLabel(MatchProfile church) {
+    final parent = _parentFor(church);
+    final status = church.verificationStatus?.badgeLabel ?? '';
+    return [
+      if (parent != null) 'Campus of ${parent.name}',
+      if (church.subtitle.isNotEmpty) church.subtitle,
+      if (status.isNotEmpty) status,
+    ].join(' · ');
+  }
+
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -257,6 +276,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (context) => AddChurchScreen(
           repository: widget.repository,
           existingChurches: _churches,
+          currentUser: _profile,
         ),
       ),
     );
@@ -278,7 +298,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: widget.repository,
+          existingChurches: _churches,
           initialChurch: church,
+          currentUser: _profile,
         ),
       ),
     );
@@ -354,13 +376,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           for (final church in filtered)
                             ListTile(
-                              leading: const Icon(Icons.church_outlined),
-                              title: Text(church.name),
-                              subtitle: Text(
-                                '${church.subtitle} · ${church.verificationStatus?.badgeLabel ?? ''}',
+                              leading: Icon(
+                                church.isCampus
+                                    ? Icons.location_on_outlined
+                                    : Icons.church_outlined,
                               ),
+                              title: Text(church.name),
+                              subtitle: Text(_churchSubtitleLabel(church)),
                               selected: _selectedChurchId == church.id,
-                              trailing: church.canBeEditedBy(_profile)
+                              trailing: church.canBeEditedBy(
+                                _profile,
+                                parentChurch: _parentFor(church),
+                              )
                                   ? IconButton(
                                       tooltip: 'Edit ${church.name}',
                                       icon: const Icon(Icons.edit_outlined),
@@ -937,9 +964,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     'No church selected (Exploring)',
                               ),
                               subtitle: _selectedChurch != null
-                                  ? Text(
-                                      '${_selectedChurch!.subtitle} · ${_selectedChurch!.verificationStatus?.badgeLabel ?? ''}',
-                                    )
+                                  ? Text(_churchSubtitleLabel(_selectedChurch!))
                                   : null,
                               trailing: TextButton(
                                 onPressed: _isSaving ? null : _openChurchPicker,
@@ -959,7 +984,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 label: const Text('Add a New Church'),
                               ),
                               if (_selectedChurch != null &&
-                                  _selectedChurch!.canBeEditedBy(profile))
+                                  _selectedChurch!.canBeEditedBy(
+                                    profile,
+                                    parentChurch: _parentFor(_selectedChurch!),
+                                  ))
                                 TextButton.icon(
                                   onPressed: _isSaving
                                       ? null

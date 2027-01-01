@@ -196,6 +196,8 @@ class MatchProfile {
     this.personDetails,
     this.createdBy,
     this.claimedBy,
+    this.parentChurchId,
+    this.allowCommunityCampuses = true,
     this.responses,
     this.precomputedYouMatchThem,
     this.precomputedRawYouMatchThem,
@@ -270,6 +272,8 @@ class MatchProfile {
     ChurchDetails? churchDetails,
     String? createdBy,
     String? claimedBy,
+    String? parentChurchId,
+    bool allowCommunityCampuses = true,
     Map<String, Map<int, double>> officialAnswerDistributions = const {},
     Map<String, Map<int, double>> compiledAnswerDistributions = const {},
   }) {
@@ -295,6 +299,8 @@ class MatchProfile {
       churchDetails: churchDetails,
       createdBy: createdBy,
       claimedBy: claimedBy,
+      parentChurchId: parentChurchId,
+      allowCommunityCampuses: allowCommunityCampuses,
       affiliatedMemberCount: affiliatedMemberCount,
     );
   }
@@ -312,6 +318,8 @@ class MatchProfile {
     ChurchDetails? churchDetails,
     String? createdBy,
     String? claimedBy,
+    String? parentChurchId,
+    bool allowCommunityCampuses = true,
   }) {
     final distributions = <String, Map<int, double>>{
       for (final entry in answers.entries) entry.key: {entry.value: 1.0},
@@ -336,6 +344,8 @@ class MatchProfile {
       churchDetails: churchDetails,
       createdBy: createdBy,
       claimedBy: claimedBy,
+      parentChurchId: parentChurchId,
+      allowCommunityCampuses: allowCommunityCampuses,
       affiliatedMemberCount: kind == MatchKind.church ? 0 : null,
     );
   }
@@ -423,6 +433,15 @@ class MatchProfile {
   /// User ID of the church staff member who claimed this church.
   final String? claimedBy;
 
+  /// Optional parent church ID when this church represents a campus of a
+  /// multi-campus church. `null` for standalone and parent churches.
+  final String? parentChurchId;
+
+  /// Whether community members are allowed to add campuses under this parent
+  /// church. Claimed parent church staff or admins can turn this off once all
+  /// real campuses have been added.
+  final bool allowCommunityCampuses;
+
   /// Full preferences for local two-way matching (tests / offline mode).
   final Map<String, QuestionResponse>? responses;
 
@@ -436,19 +455,73 @@ class MatchProfile {
 
   bool get hasOfficialAnswers => officialAnswerDistributions.isNotEmpty;
   bool get hasCompiledAnswers => compiledAnswerDistributions.isNotEmpty;
+  bool get isCampus => kind == MatchKind.church && parentChurchId != null;
+
+  /// Returns whether [user] can toggle [allowCommunityCampuses] on this
+  /// top-level church (Admins or the claimed parent church's staff).
+  bool canManageCampusSetting(UserProfile? user) {
+    if (kind != MatchKind.church || isCampus || user == null) return false;
+    if (user.role.isAdmin) return true;
+    return claimedBy != null && claimedBy == user.id;
+  }
+
+  /// Returns whether [user] is allowed to add a new campus under this
+  /// top-level church.
+  bool canAddCampusBy(UserProfile? user) {
+    if (kind != MatchKind.church || isCampus || user == null) return false;
+    if (allowCommunityCampuses) return true;
+    return canManageCampusSetting(user);
+  }
 
   /// Matches the PostgreSQL `churches_update_authorized` RLS policy:
-  /// Admins, claimed staff, or the church's creator while unverified.
-  bool canBeEditedBy(UserProfile? user) {
+  /// Admins, claimed staff (including parent church staff for a campus),
+  /// or the church's creator while unverified.
+  bool canBeEditedBy(UserProfile? user, {MatchProfile? parentChurch}) {
     if (kind != MatchKind.church || user == null) return false;
     if (user.role.isAdmin) return true;
     if (claimedBy != null && claimedBy == user.id) return true;
+    if (parentChurch != null &&
+        parentChurch.claimedBy != null &&
+        parentChurch.claimedBy == user.id) {
+      return true;
+    }
     if (createdBy != null &&
         createdBy == user.id &&
         verificationStatus == ChurchVerificationStatus.unverified) {
       return true;
     }
     return false;
+  }
+
+  /// Applies official doctrinal answers (and claimed verification status) from
+  /// [parent] onto this campus when the campus does not have its own official
+  /// staff answers.
+  MatchProfile withInheritedParent(MatchProfile parent) {
+    if (!isCampus) return this;
+    final inheritedOfficial = officialAnswerDistributions.isNotEmpty
+        ? officialAnswerDistributions
+        : parent.officialAnswerDistributions;
+    final effectiveStatus =
+        verificationStatus == ChurchVerificationStatus.claimed ||
+            parent.verificationStatus == ChurchVerificationStatus.claimed
+        ? ChurchVerificationStatus.claimed
+        : (verificationStatus ?? ChurchVerificationStatus.unverified);
+
+    return MatchProfile.church(
+      id: id,
+      name: name,
+      subtitle: subtitle,
+      bio: bio,
+      verificationStatus: effectiveStatus,
+      affiliatedMemberCount: affiliatedMemberCount ?? 0,
+      churchDetails: churchDetails,
+      createdBy: createdBy,
+      claimedBy: claimedBy,
+      parentChurchId: parentChurchId,
+      allowCommunityCampuses: allowCommunityCampuses,
+      officialAnswerDistributions: inheritedOfficial,
+      compiledAnswerDistributions: compiledAnswerDistributions,
+    );
   }
 
   String get sourceLabel {
