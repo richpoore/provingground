@@ -153,6 +153,13 @@ abstract class DoctrineRepository {
     bool? allowCommunityCampuses,
   });
 
+  /// Links an existing church to [parentChurchId] (or detaches it when `null`)
+  /// without modifying the church's own address or contact details.
+  Future<void> setChurchParent({
+    required String churchId,
+    required String? parentChurchId,
+  });
+
   Future<List<MatchProfile>> fetchMatchProfiles();
 
   Future<Set<String>> fetchConnectedIds();

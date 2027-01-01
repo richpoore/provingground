@@ -197,6 +197,9 @@ class MatchProfile {
     this.createdBy,
     this.claimedBy,
     this.parentChurchId,
+    this.parentChurchName,
+    this.parentChurchDetails,
+    this.parentBio,
     this.allowCommunityCampuses = true,
     this.responses,
     this.precomputedYouMatchThem,
@@ -273,6 +276,9 @@ class MatchProfile {
     String? createdBy,
     String? claimedBy,
     String? parentChurchId,
+    String? parentChurchName,
+    ChurchDetails? parentChurchDetails,
+    String? parentBio,
     bool allowCommunityCampuses = true,
     Map<String, Map<int, double>> officialAnswerDistributions = const {},
     Map<String, Map<int, double>> compiledAnswerDistributions = const {},
@@ -300,6 +306,9 @@ class MatchProfile {
       createdBy: createdBy,
       claimedBy: claimedBy,
       parentChurchId: parentChurchId,
+      parentChurchName: parentChurchName,
+      parentChurchDetails: parentChurchDetails,
+      parentBio: parentBio,
       allowCommunityCampuses: allowCommunityCampuses,
       affiliatedMemberCount: affiliatedMemberCount,
     );
@@ -437,6 +446,18 @@ class MatchProfile {
   /// multi-campus church. `null` for standalone and parent churches.
   final String? parentChurchId;
 
+  /// Resolved display name of the parent church (populated via
+  /// [withInheritedParent]).
+  final String? parentChurchName;
+
+  /// Resolved parent church details used as fallbacks for shared attributes
+  /// (website, denomination, phone) while location fields remain independent.
+  final ChurchDetails? parentChurchDetails;
+
+  /// Resolved parent church bio used as fallback when this campus leaves its
+  /// own bio blank.
+  final String? parentBio;
+
   /// Whether community members are allowed to add campuses under this parent
   /// church. Claimed parent church staff or admins can turn this off once all
   /// real campuses have been added.
@@ -456,6 +477,51 @@ class MatchProfile {
   bool get hasOfficialAnswers => officialAnswerDistributions.isNotEmpty;
   bool get hasCompiledAnswers => compiledAnswerDistributions.isNotEmpty;
   bool get isCampus => kind == MatchKind.church && parentChurchId != null;
+
+  /// Shared attributes (website, denomination, phone) fall back to the parent
+  /// church when left blank on a campus, while location fields (address, city,
+  /// state, zipCode, googleBusinessUrl) always stay independent per campus.
+  ChurchDetails get effectiveChurchDetails {
+    final own = churchDetails ?? const ChurchDetails();
+    final parent = parentChurchDetails;
+    if (!isCampus || parent == null) return own;
+    return ChurchDetails(
+      address: own.address,
+      city: own.city,
+      state: own.state,
+      zipCode: own.zipCode,
+      googleBusinessUrl: own.googleBusinessUrl,
+      denomination: own.denomination.isNotEmpty
+          ? own.denomination
+          : parent.denomination,
+      phone: own.phone.isNotEmpty ? own.phone : parent.phone,
+      websiteUrl: own.websiteUrl.isNotEmpty
+          ? own.websiteUrl
+          : parent.websiteUrl,
+    );
+  }
+
+  /// Campus bio if set, otherwise falls back to the parent church's bio.
+  String get effectiveBio =>
+      bio.isNotEmpty ? bio : (isCampus ? (parentBio ?? '') : '');
+
+  bool get isWebsiteInherited =>
+      isCampus &&
+      (churchDetails?.websiteUrl.isEmpty ?? true) &&
+      (parentChurchDetails?.websiteUrl.isNotEmpty ?? false);
+
+  bool get isDenominationInherited =>
+      isCampus &&
+      (churchDetails?.denomination.isEmpty ?? true) &&
+      (parentChurchDetails?.denomination.isNotEmpty ?? false);
+
+  bool get isPhoneInherited =>
+      isCampus &&
+      (churchDetails?.phone.isEmpty ?? true) &&
+      (parentChurchDetails?.phone.isNotEmpty ?? false);
+
+  bool get isBioInherited =>
+      isCampus && bio.isEmpty && (parentBio?.isNotEmpty ?? false);
 
   /// Returns whether [user] can toggle [allowCommunityCampuses] on this
   /// top-level church (Admins or the claimed parent church's staff).
@@ -507,10 +573,24 @@ class MatchProfile {
         ? ChurchVerificationStatus.claimed
         : (verificationStatus ?? ChurchVerificationStatus.unverified);
 
+    final inheritedDenom = (churchDetails?.denomination.isNotEmpty ?? false)
+        ? churchDetails!.denomination
+        : (parent.churchDetails?.denomination ?? '');
+    final location = churchDetails?.city.isNotEmpty == true &&
+            churchDetails?.state.isNotEmpty == true
+        ? '${churchDetails!.city}, ${churchDetails!.state}'
+        : (churchDetails?.city.isNotEmpty == true
+              ? churchDetails!.city
+              : (churchDetails?.state ?? ''));
+    final effectiveSubtitle = [
+      if (location.isNotEmpty) location,
+      if (inheritedDenom.isNotEmpty) inheritedDenom,
+    ].join(' · ');
+
     return MatchProfile.church(
       id: id,
       name: name,
-      subtitle: subtitle,
+      subtitle: effectiveSubtitle.isNotEmpty ? effectiveSubtitle : subtitle,
       bio: bio,
       verificationStatus: effectiveStatus,
       affiliatedMemberCount: affiliatedMemberCount ?? 0,
@@ -518,6 +598,9 @@ class MatchProfile {
       createdBy: createdBy,
       claimedBy: claimedBy,
       parentChurchId: parentChurchId,
+      parentChurchName: parent.name,
+      parentChurchDetails: parent.churchDetails,
+      parentBio: parent.bio,
       allowCommunityCampuses: allowCommunityCampuses,
       officialAnswerDistributions: inheritedOfficial,
       compiledAnswerDistributions: compiledAnswerDistributions,

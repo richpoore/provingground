@@ -56,6 +56,8 @@ class MatchDetailScreen extends StatefulWidget {
 class _MatchDetailScreenState extends State<MatchDetailScreen> {
   late bool _isConnected;
   late MatchProfile _profile;
+  MatchProfile? _parentChurch;
+  late List<MatchProfile> _allChurches;
   late List<ProfileMatchResult> _campuses;
   late Set<String> _connectedIds;
   bool _churchWasUpdated = false;
@@ -65,6 +67,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     super.initState();
     _isConnected = widget.isConnected;
     _profile = widget.result.profile;
+    _parentChurch = widget.parentChurch;
+    _allChurches = List<MatchProfile>.of(widget.allChurches);
     _campuses = List<ProfileMatchResult>.of(widget.campusResults);
     _connectedIds = Set<String>.of(widget.connectedIds);
   }
@@ -73,11 +77,56 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       widget.repository != null &&
       _profile.canBeEditedBy(
         widget.currentUser,
-        parentChurch: widget.parentChurch,
+        parentChurch: _parentChurch,
       );
 
   bool get _canAddCampus =>
       widget.repository != null && _profile.canAddCampusBy(widget.currentUser);
+
+  List<MatchProfile> get _eligibleExistingCampuses {
+    return _allChurches.where((c) {
+      if (c.kind != MatchKind.church) return false;
+      if (c.id == _profile.id) return false;
+      if (c.isCampus) return false;
+      final hasOwnChildren = _allChurches.any(
+        (other) => other.parentChurchId == c.id,
+      );
+      if (hasOwnChildren) return false;
+      if (widget.currentUser != null && !c.canBeEditedBy(widget.currentUser)) {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => a.name.compareTo(b.name));
+  }
+
+  Future<void> _refreshChurchesAndCampuses() async {
+    final repo = widget.repository;
+    if (repo != null) {
+      final freshChurches = await repo.fetchChurches();
+      if (mounted) {
+        _allChurches = freshChurches;
+        for (final c in freshChurches) {
+          if (c.id == _profile.id) {
+            _profile = c;
+          }
+          if (_profile.parentChurchId != null &&
+              c.id == _profile.parentChurchId) {
+            _parentChurch = c;
+          }
+        }
+      }
+    }
+    if (widget.onRefreshCampuses != null) {
+      final refreshed = await widget.onRefreshCampuses!();
+      if (mounted) {
+        setState(() {
+          _campuses = refreshed;
+        });
+      }
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
 
   Future<void> _openEditChurch() async {
     final repo = widget.repository;
@@ -88,7 +137,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: repo,
-          existingChurches: widget.allChurches,
+          existingChurches: _allChurches,
           initialChurch: _profile,
           currentUser: widget.currentUser,
         ),
@@ -96,14 +145,15 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     );
 
     if (updated != null && mounted) {
-      final parent = widget.parentChurch;
-      final resolved =
-          parent != null && updated.parentChurchId == parent.id
+      _churchWasUpdated = true;
+      await _refreshChurchesAndCampuses();
+      if (!mounted) return;
+      final parent = _parentChurch;
+      final resolved = parent != null && updated.parentChurchId == parent.id
           ? updated.withInheritedParent(parent)
-          : updated;
+          : _profile;
       setState(() {
         _profile = resolved;
-        _churchWasUpdated = true;
       });
     }
   }
@@ -117,7 +167,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       MaterialPageRoute<MatchProfile?>(
         builder: (context) => AddChurchScreen(
           repository: repo,
-          existingChurches: widget.allChurches,
+          existingChurches: _allChurches,
           initialParentChurchId: _profile.id,
           currentUser: widget.currentUser,
         ),
@@ -126,13 +176,241 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
 
     if (created != null && mounted) {
       _churchWasUpdated = true;
-      if (widget.onRefreshCampuses != null) {
-        final refreshed = await widget.onRefreshCampuses!();
-        if (!mounted) return;
-        setState(() {
-          _campuses = refreshed;
-        });
+      await _refreshChurchesAndCampuses();
+    }
+  }
+
+  Future<void> _openLinkExistingCampuses() async {
+    final repo = widget.repository;
+    if (repo == null) return;
+
+    final candidates = _eligibleExistingCampuses;
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No standalone churches you can edit are available to link.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final selectedIds = <String>{};
+    var searchQuery = '';
+
+    final confirmed = await showModalBottomSheet<Set<String>?>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filtered = candidates.where((c) {
+              if (searchQuery.trim().isEmpty) return true;
+              final q = searchQuery.toLowerCase();
+              return c.name.toLowerCase().contains(q) ||
+                  c.subtitle.toLowerCase().contains(q);
+            }).toList();
+
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  MediaQuery.of(context).viewInsets.bottom + 16,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Link Existing Campuses',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Select existing churches to group as campuses under ${_profile.name}.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search churches',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (value) {
+                        setModalState(() => searchQuery = value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: filtered.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text('No matching churches found.'),
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final church in filtered)
+                                  CheckboxListTile(
+                                    value: selectedIds.contains(church.id),
+                                    onChanged: (checked) {
+                                      setModalState(() {
+                                        if (checked == true) {
+                                          selectedIds.add(church.id);
+                                        } else {
+                                          selectedIds.remove(church.id);
+                                        }
+                                      });
+                                    },
+                                    title: Text(church.name),
+                                    subtitle: church.subtitle.isNotEmpty
+                                        ? Text(church.subtitle)
+                                        : null,
+                                  ),
+                              ],
+                            ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: selectedIds.isEmpty
+                              ? null
+                              : () => Navigator.pop(sheetContext, selectedIds),
+                          child: Text(
+                            selectedIds.isEmpty
+                                ? 'Link Selected'
+                                : 'Link (${selectedIds.length})',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed == null || confirmed.isEmpty || !mounted) return;
+
+    try {
+      for (final childId in confirmed) {
+        await repo.setChurchParent(
+          churchId: childId,
+          parentChurchId: _profile.id,
+        );
       }
+      if (!mounted) return;
+      _churchWasUpdated = true;
+      await _refreshChurchesAndCampuses();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Linked ${confirmed.length} ${confirmed.length == 1 ? 'campus' : 'campuses'} under ${_profile.name}.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not link the selected campuses right now.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openCreateParentChurch() async {
+    final repo = widget.repository;
+    if (repo == null) return;
+
+    final details = _profile.churchDetails ?? const ChurchDetails();
+    final createdParent = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: repo,
+          existingChurches: _allChurches,
+          currentUser: widget.currentUser,
+          isCreatingParent: true,
+          defaultAffiliate: false,
+          prefillCity: details.city,
+          prefillState: details.state,
+          prefillDenomination: details.denomination,
+          prefillPhone: details.phone,
+          prefillWebsiteUrl: details.websiteUrl,
+          prefillBio: _profile.bio,
+        ),
+      ),
+    );
+
+    if (createdParent == null || !mounted) return;
+
+    try {
+      final parentDetails = createdParent.churchDetails ?? const ChurchDetails();
+      // Link this church as a campus and clear shared fields that now match
+      // the parent so they inherit live, while preserving campus location data.
+      await repo.updateChurch(
+        churchId: _profile.id,
+        name: _profile.name,
+        address: details.address,
+        city: details.city,
+        state: details.state,
+        zipCode: details.zipCode,
+        googleBusinessUrl: details.googleBusinessUrl,
+        denomination: details.denomination == parentDetails.denomination
+            ? ''
+            : details.denomination,
+        phone: details.phone == parentDetails.phone ? '' : details.phone,
+        websiteUrl: details.websiteUrl == parentDetails.websiteUrl
+            ? ''
+            : details.websiteUrl,
+        bio: _profile.bio == createdParent.bio ? '' : _profile.bio,
+        parentChurchId: createdParent.id,
+        updateParentChurch: true,
+      );
+
+      if (!mounted) return;
+      _churchWasUpdated = true;
+      _parentChurch = createdParent;
+      await _refreshChurchesAndCampuses();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Created "${createdParent.name}" and linked "${_profile.name}" as a campus!',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Parent church created, but could not automatically link this campus.',
+          ),
+        ),
+      );
     }
   }
 
@@ -157,20 +435,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
           repository: widget.repository,
           currentUser: widget.currentUser,
           parentChurch: _profile,
-          allChurches: widget.allChurches,
+          allChurches: _allChurches,
         ),
       ),
     );
 
     if (updated == true && mounted) {
       _churchWasUpdated = true;
-      if (widget.onRefreshCampuses != null) {
-        final refreshed = await widget.onRefreshCampuses!();
-        if (!mounted) return;
-        setState(() {
-          _campuses = refreshed;
-        });
-      }
+      await _refreshChurchesAndCampuses();
     }
   }
 
@@ -214,6 +486,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     ChurchDetails details,
   ) {
     final theme = Theme.of(context);
+    final parentName = _parentChurch?.name ?? _profile.parentChurchName;
+
+    String withSharedLabel(String value, bool inherited) {
+      if (!inherited || parentName == null) return value;
+      return '$value · Shared with $parentName';
+    }
 
     return Card(
       elevation: 0,
@@ -250,7 +528,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.account_balance_outlined),
                 title: const Text('Denomination / Tradition'),
-                subtitle: Text(details.denomination),
+                subtitle: Text(
+                  withSharedLabel(
+                    details.denomination,
+                    _profile.isDenominationInherited,
+                  ),
+                ),
               ),
             if (details.formattedFullAddress.isNotEmpty)
               ListTile(
@@ -266,7 +549,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.phone_outlined),
                 title: const Text('Phone'),
-                subtitle: Text(details.phone),
+                subtitle: Text(
+                  withSharedLabel(details.phone, _profile.isPhoneInherited),
+                ),
                 trailing: const Icon(Icons.call_made, size: 18),
                 onTap: () {
                   final digits = details.phone.replaceAll(
@@ -285,8 +570,11 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                 leading: const Icon(Icons.language_outlined),
                 title: const Text('Website'),
                 subtitle: Text(
-                  details.websiteUrl,
-                  maxLines: 1,
+                  withSharedLabel(
+                    details.websiteUrl,
+                    _profile.isWebsiteInherited,
+                  ),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.open_in_new, size: 18),
@@ -310,6 +598,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
 
   Widget _buildCampusesCard(BuildContext context) {
     final theme = Theme.of(context);
+    final canLinkExisting =
+        _canAddCampus && _eligibleExistingCampuses.isNotEmpty;
 
     return Card(
       elevation: 0,
@@ -330,28 +620,53 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
               children: [
                 Text(
                   _campuses.isEmpty
-                      ? 'Campuses'
+                      ? 'Multi-Campus / Campuses'
                       : 'Campuses (${_campuses.length})',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                if (_canAddCampus)
-                  TextButton.icon(
-                    onPressed: _openAddCampus,
-                    icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                    label: const Text('Add Campus'),
-                  ),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    if (canLinkExisting)
+                      TextButton.icon(
+                        onPressed: _openLinkExistingCampuses,
+                        icon: const Icon(Icons.link, size: 18),
+                        label: const Text('Link Existing'),
+                      ),
+                    if (_canAddCampus)
+                      TextButton.icon(
+                        onPressed: _openAddCampus,
+                        icon: const Icon(
+                          Icons.add_location_alt_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('Add Campus'),
+                      ),
+                  ],
+                ),
               ],
             ),
             if (_campuses.isEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                'Is this a multi-campus church? Add its campus locations so members can match with and affiliate under a specific campus.',
+                'Add or link campuses if this is a parent church, or create a parent church if this location is one campus of a larger church.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (_canEditChurch) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: _openCreateParentChurch,
+                    icon: const Icon(Icons.account_tree_outlined, size: 18),
+                    label: const Text('Create Parent Church'),
+                  ),
+                ),
+              ],
             ] else ...[
               const SizedBox(height: 8),
               for (final campusResult in _campuses) ...[
@@ -685,7 +1000,8 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                             ],
                           ),
                           if (profile.isCampus &&
-                              widget.parentChurch != null) ...[
+                              (_parentChurch != null ||
+                                  profile.parentChurchName != null)) ...[
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -697,7 +1013,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    'Campus of ${widget.parentChurch!.name} · Official beliefs inherited from parent church',
+                                    'Campus of ${_parentChurch?.name ?? profile.parentChurchName} · Official beliefs & shared details inherited from parent church',
                                     style: theme.textTheme.labelMedium
                                         ?.copyWith(
                                           fontWeight: FontWeight.w600,
@@ -710,10 +1026,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                               ],
                             ),
                           ],
-                          if (profile.bio.isNotEmpty) ...[
+                          if (profile.effectiveBio.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             Text(
-                              profile.bio,
+                              profile.effectiveBio,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: theme.colorScheme.onPrimaryContainer,
                               ),
@@ -838,12 +1154,12 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     ),
                   ),
                   if (isChurch &&
-                      ((profile.churchDetails?.hasAnyInfo ?? false) ||
+                      (profile.effectiveChurchDetails.hasAnyInfo ||
                           _canEditChurch)) ...[
                     const SizedBox(height: 16),
                     _buildChurchDetailsCard(
                       context,
-                      profile.churchDetails ?? const ChurchDetails(),
+                      profile.effectiveChurchDetails,
                     ),
                   ] else if (!isChurch &&
                       (profile.personDetails?.hasAnyInfo ?? false)) ...[
@@ -852,7 +1168,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   ],
                   if (isChurch &&
                       !profile.isCampus &&
-                      (_campuses.isNotEmpty || _canAddCampus)) ...[
+                      (_campuses.isNotEmpty ||
+                          _canAddCampus ||
+                          _canEditChurch)) ...[
                     const SizedBox(height: 16),
                     _buildCampusesCard(context),
                   ],

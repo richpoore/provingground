@@ -835,6 +835,17 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   }
 
   @override
+  Future<void> setChurchParent({
+    required String churchId,
+    required String? parentChurchId,
+  }) async {
+    await _client
+        .from('churches')
+        .update({'parent_church_id': parentChurchId})
+        .eq('id', churchId);
+  }
+
+  @override
   Future<List<MatchProfile>> fetchMatchProfiles() async {
     final churches = await fetchChurches();
 

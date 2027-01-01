@@ -13,6 +13,13 @@ class AddChurchScreen extends StatefulWidget {
     this.initialParentChurchId,
     this.currentUser,
     this.defaultAffiliate = true,
+    this.isCreatingParent = false,
+    this.prefillCity = '',
+    this.prefillState = '',
+    this.prefillDenomination = '',
+    this.prefillPhone = '',
+    this.prefillWebsiteUrl = '',
+    this.prefillBio = '',
   });
 
   final DoctrineRepository repository;
@@ -33,6 +40,17 @@ class AddChurchScreen extends StatefulWidget {
   /// creating a new church (set to `false` when adding from the Admin tab).
   final bool defaultAffiliate;
 
+  /// True when launched inline from a child campus to create its parent church.
+  final bool isCreatingParent;
+
+  /// Optional shared-attribute prefills when launching inline parent creation.
+  final String prefillCity;
+  final String prefillState;
+  final String prefillDenomination;
+  final String prefillPhone;
+  final String prefillWebsiteUrl;
+  final String prefillBio;
+
   @override
   State<AddChurchScreen> createState() => _AddChurchScreenState();
 }
@@ -50,20 +68,19 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   final _googleBusinessController = TextEditingController();
   final _bioController = TextEditingController();
 
+  late List<MatchProfile> _availableChurches;
   late bool _affiliateCreator;
   String? _selectedParentChurchId;
   late bool _allowCommunityCampuses;
   bool _parentChanged = false;
+  late Set<String> _initialChildIds;
+  late Set<String> _selectedChildIds;
   bool _isSubmitting = false;
   List<MatchProfile> _similarChurches = const [];
 
   bool get _isEditing => widget.initialChurch != null;
 
-  bool get _hasChildCampuses =>
-      _isEditing &&
-      widget.existingChurches.any(
-        (c) => c.parentChurchId == widget.initialChurch!.id,
-      );
+  bool get _hasSelectedChildren => _selectedChildIds.isNotEmpty;
 
   bool get _canManageCampusSetting =>
       _isEditing &&
@@ -72,7 +89,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
 
   List<MatchProfile> get _eligibleParentChurches {
     final editingId = widget.initialChurch?.id;
-    final candidates = widget.existingChurches.where((c) {
+    final candidates = _availableChurches.where((c) {
       if (c.kind != MatchKind.church) return false;
       if (c.isCampus) return false;
       if (editingId != null && c.id == editingId) return false;
@@ -85,9 +102,34 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     return candidates;
   }
 
+  /// Existing standalone churches (plus already-linked children when editing)
+  /// that the current user has permission to link under this parent church.
+  List<MatchProfile> get _eligibleChildChurches {
+    final editingId = widget.initialChurch?.id;
+    return _availableChurches.where((c) {
+      if (c.kind != MatchKind.church) return false;
+      if (editingId != null && c.id == editingId) return false;
+      final isAlreadyChild = editingId != null && c.parentChurchId == editingId;
+      if (c.isCampus && !isAlreadyChild) return false;
+      // Avoid 3-level hierarchies: exclude churches that already have children.
+      final hasOwnChildren = _availableChurches.any(
+        (other) => other.parentChurchId == c.id,
+      );
+      if (hasOwnChildren) return false;
+      if (widget.currentUser != null &&
+          !c.canBeEditedBy(
+            widget.currentUser,
+            parentChurch: isAlreadyChild ? widget.initialChurch : null,
+          )) {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => a.name.compareTo(b.name));
+  }
+
   MatchProfile? _findChurchById(String? id) {
     if (id == null) return null;
-    for (final c in widget.existingChurches) {
+    for (final c in _availableChurches) {
       if (c.id == id) return c;
     }
     return null;
@@ -96,11 +138,23 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   @override
   void initState() {
     super.initState();
-    _affiliateCreator = widget.defaultAffiliate;
+    _availableChurches = List<MatchProfile>.of(widget.existingChurches);
+    _affiliateCreator = widget.isCreatingParent
+        ? false
+        : widget.defaultAffiliate;
     final existing = widget.initialChurch;
-    _selectedParentChurchId =
-        existing?.parentChurchId ?? widget.initialParentChurchId;
+    _selectedParentChurchId = widget.isCreatingParent
+        ? null
+        : (existing?.parentChurchId ?? widget.initialParentChurchId);
     _allowCommunityCampuses = existing?.allowCommunityCampuses ?? true;
+
+    _initialChildIds = existing == null
+        ? <String>{}
+        : _availableChurches
+              .where((c) => c.parentChurchId == existing.id)
+              .map((c) => c.id)
+              .toSet();
+    _selectedChildIds = Set<String>.of(_initialChildIds);
 
     if (existing != null) {
       final details = existing.churchDetails;
@@ -114,14 +168,13 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
       _websiteController.text = details?.websiteUrl ?? '';
       _googleBusinessController.text = details?.googleBusinessUrl ?? '';
       _bioController.text = existing.bio;
-    } else if (widget.initialParentChurchId != null) {
-      final parent = _findChurchById(widget.initialParentChurchId);
-      if (parent != null) {
-        final parentDenom = parent.churchDetails?.denomination ?? '';
-        if (parentDenom.isNotEmpty) {
-          _denominationController.text = parentDenom;
-        }
-      }
+    } else if (widget.isCreatingParent) {
+      _cityController.text = widget.prefillCity;
+      _stateController.text = widget.prefillState;
+      _denominationController.text = widget.prefillDenomination;
+      _phoneController.text = widget.prefillPhone;
+      _websiteController.text = widget.prefillWebsiteUrl;
+      _bioController.text = widget.prefillBio;
     }
     _nameController.addListener(_checkForSimilarChurches);
   }
@@ -153,11 +206,181 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
       return;
     }
 
-    final matches = widget.existingChurches
+    final matches = _availableChurches
         .where((c) => c.name.toLowerCase().contains(query))
         .take(3)
         .toList();
     setState(() => _similarChurches = matches);
+  }
+
+  Future<void> _openCreateParentChurch() async {
+    final createdParent = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: widget.repository,
+          existingChurches: _availableChurches,
+          currentUser: widget.currentUser,
+          isCreatingParent: true,
+          defaultAffiliate: false,
+          prefillCity: _cityController.text.trim(),
+          prefillState: _stateController.text.trim(),
+          prefillDenomination: _denominationController.text.trim(),
+          prefillPhone: _phoneController.text.trim(),
+          prefillWebsiteUrl: _websiteController.text.trim(),
+          prefillBio: _bioController.text.trim(),
+        ),
+      ),
+    );
+
+    if (createdParent == null || !mounted) return;
+    setState(() {
+      _availableChurches.add(createdParent);
+      _selectedParentChurchId = createdParent.id;
+      _parentChanged = true;
+      _selectedChildIds.clear();
+
+      // Clear shared fields that now match the parent exactly so this campus
+      // inherits them live (while keeping Address, City, State, ZIP, and
+      // Google Business Page independent).
+      final parentDetails = createdParent.churchDetails;
+      if (parentDetails != null) {
+        if (parentDetails.websiteUrl.isNotEmpty &&
+            _normalizeUrl(_websiteController.text) ==
+                parentDetails.websiteUrl) {
+          _websiteController.clear();
+        }
+        if (parentDetails.denomination.isNotEmpty &&
+            _denominationController.text.trim() == parentDetails.denomination) {
+          _denominationController.clear();
+        }
+        if (parentDetails.phone.isNotEmpty &&
+            _phoneController.text.trim() == parentDetails.phone) {
+          _phoneController.clear();
+        }
+      }
+      if (createdParent.bio.isNotEmpty &&
+          _bioController.text.trim() == createdParent.bio) {
+        _bioController.clear();
+      }
+    });
+  }
+
+  Future<void> _openSelectExistingCampuses() async {
+    final candidates = _eligibleChildChurches;
+    final draft = Set<String>.of(_selectedChildIds);
+    var searchQuery = '';
+
+    final confirmed = await showModalBottomSheet<Set<String>?>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            final filtered = candidates.where((c) {
+              if (searchQuery.trim().isEmpty) return true;
+              final q = searchQuery.toLowerCase();
+              return c.name.toLowerCase().contains(q) ||
+                  c.subtitle.toLowerCase().contains(q);
+            }).toList();
+
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  MediaQuery.of(context).viewInsets.bottom + 16,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Select Existing Campuses',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Choose existing churches to link as campuses under this parent church.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      decoration: const InputDecoration(
+                        labelText: 'Search churches',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (value) {
+                        setModalState(() => searchQuery = value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 300),
+                      child: filtered.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Text('No matching churches found.'),
+                              ),
+                            )
+                          : ListView(
+                              shrinkWrap: true,
+                              children: [
+                                for (final church in filtered)
+                                  CheckboxListTile(
+                                    value: draft.contains(church.id),
+                                    onChanged: (checked) {
+                                      setModalState(() {
+                                        if (checked == true) {
+                                          draft.add(church.id);
+                                        } else {
+                                          draft.remove(church.id);
+                                        }
+                                      });
+                                    },
+                                    title: Text(church.name),
+                                    subtitle: church.subtitle.isNotEmpty
+                                        ? Text(church.subtitle)
+                                        : null,
+                                  ),
+                              ],
+                            ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(sheetContext),
+                          child: const Text('Cancel'),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(sheetContext, draft),
+                          child: Text('Done (${draft.length})'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (confirmed != null && mounted) {
+      setState(() {
+        _selectedChildIds = confirmed;
+      });
+    }
   }
 
   String _normalizeUrl(String raw) {
@@ -225,6 +448,23 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
         );
       }
 
+      if (_selectedParentChurchId == null && !widget.isCreatingParent) {
+        final addedChildren = _selectedChildIds.difference(_initialChildIds);
+        final removedChildren = _initialChildIds.difference(_selectedChildIds);
+        for (final childId in addedChildren) {
+          await widget.repository.setChurchParent(
+            churchId: childId,
+            parentChurchId: saved.id,
+          );
+        }
+        for (final childId in removedChildren) {
+          await widget.repository.setChurchParent(
+            churchId: childId,
+            parentChurchId: null,
+          );
+        }
+      }
+
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
@@ -232,9 +472,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
           content: Text(
             _isEditing
                 ? 'Updated "${saved.name}"!'
-                : (_affiliateCreator
-                      ? 'Added "${saved.name}" and affiliated your profile with it!'
-                      : 'Added "${saved.name}" to the church directory!'),
+                : (widget.isCreatingParent
+                      ? 'Created parent church "${saved.name}"!'
+                      : (_affiliateCreator
+                            ? 'Added "${saved.name}" and affiliated your profile with it!'
+                            : 'Added "${saved.name}" to the church directory!')),
           ),
         ),
       );
@@ -254,11 +496,25 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
     }
   }
 
+  String? _sharedFieldHelper(
+    MatchProfile? parent,
+    String parentValue,
+    String label,
+  ) {
+    if (parent == null) return null;
+    if (parentValue.isNotEmpty) {
+      return 'Leave blank to share from ${parent.name}: $parentValue';
+    }
+    return 'Leave blank to inherit from ${parent.name} if added later.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final selectedParent = _findChurchById(_selectedParentChurchId);
+    final parentDetails = selectedParent?.churchDetails;
     final eligibleParents = _eligibleParentChurches;
+    final eligibleChildren = _eligibleChildChurches;
     final isAddingCampus = !_isEditing && _selectedParentChurchId != null;
 
     return Scaffold(
@@ -266,7 +522,9 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
         title: Text(
           _isEditing
               ? 'Edit Church'
-              : (isAddingCampus ? 'Add a Campus' : 'Add a Church'),
+              : (widget.isCreatingParent
+                    ? 'Create Parent Church'
+                    : (isAddingCampus ? 'Add a Campus' : 'Add a Church')),
         ),
         centerTitle: true,
       ),
@@ -284,9 +542,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     Text(
                       _isEditing
                           ? 'Edit Church Details'
-                          : (isAddingCampus
-                                ? 'Add a Campus Location'
-                                : 'Add a Local Church'),
+                          : (widget.isCreatingParent
+                                ? 'Create a Parent Church'
+                                : (isAddingCampus
+                                      ? 'Add a Campus Location'
+                                      : 'Add a Local Church')),
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -295,9 +555,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     Text(
                       _isEditing
                           ? 'Only Church Name, City, and State are required—fill in as many optional details as you have.'
-                          : (isAddingCampus && selectedParent != null
-                                ? 'Adding a campus under ${selectedParent.name}. Official staff beliefs are inherited from the parent church automatically.'
-                                : 'Only Church Name, City, and State are required. New churches start as Unverified and become Community Verified once 3+ members affiliate.'),
+                          : (widget.isCreatingParent
+                                ? 'Shared details like Website, Denomination, Phone, and Description will automatically apply to campuses that leave them blank.'
+                                : (isAddingCampus && selectedParent != null
+                                      ? 'Adding a campus under ${selectedParent.name}. Official beliefs and shared info (Website, Denomination, Phone, Description) inherit automatically when left blank.'
+                                      : 'Only Church Name, City, and State are required. New churches start as Unverified and become Community Verified once 3+ members affiliate.')),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -307,12 +569,16 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       controller: _nameController,
                       textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
-                        labelText: isAddingCampus
-                            ? 'Campus Name *'
-                            : 'Church Name *',
-                        hintText: isAddingCampus
-                            ? 'e.g. Mission City Church — North Campus'
-                            : 'e.g. Trinity Bible Church',
+                        labelText: widget.isCreatingParent
+                            ? 'Parent Church Name *'
+                            : (isAddingCampus
+                                  ? 'Campus Name *'
+                                  : 'Church Name *'),
+                        hintText: widget.isCreatingParent
+                            ? 'e.g. Mission City Church'
+                            : (isAddingCampus
+                                  ? 'e.g. Mission City Church — North Campus'
+                                  : 'e.g. Trinity Bible Church'),
                         prefixIcon: const Icon(Icons.church_outlined),
                       ),
                       validator: (value) {
@@ -357,11 +623,17 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                     TextFormField(
                       controller: _denominationController,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Denomination or Tradition (optional)',
                         hintText:
                             'e.g. Reformed, Baptist, Catholic, Lutheran, Non-Denominational',
-                        prefixIcon: Icon(Icons.account_balance_outlined),
+                        helperText: _sharedFieldHelper(
+                          selectedParent,
+                          parentDetails?.denomination ?? '',
+                          'denomination',
+                        ),
+                        helperMaxLines: 2,
+                        prefixIcon: const Icon(Icons.account_balance_outlined),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -432,10 +704,16 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       controller: _phoneController,
                       textInputAction: TextInputAction.next,
                       keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Phone Number (optional)',
                         hintText: 'e.g. (512) 555-0142',
-                        prefixIcon: Icon(Icons.phone_outlined),
+                        helperText: _sharedFieldHelper(
+                          selectedParent,
+                          parentDetails?.phone ?? '',
+                          'phone',
+                        ),
+                        helperMaxLines: 2,
+                        prefixIcon: const Icon(Icons.phone_outlined),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -443,10 +721,16 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       controller: _websiteController,
                       textInputAction: TextInputAction.next,
                       keyboardType: TextInputType.url,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Website (optional)',
                         hintText: 'e.g. https://trinitybible.org',
-                        prefixIcon: Icon(Icons.language_outlined),
+                        helperText: _sharedFieldHelper(
+                          selectedParent,
+                          parentDetails?.websiteUrl ?? '',
+                          'website',
+                        ),
+                        helperMaxLines: 2,
+                        prefixIcon: const Icon(Icons.language_outlined),
                       ),
                       validator: (value) =>
                           _validateOptionalUrl(value, 'website URL'),
@@ -469,13 +753,19 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                       controller: _bioController,
                       maxLines: 3,
                       minLines: 2,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Short Description (optional)',
                         hintText:
                             'e.g. Neighborhood church focused on Scripture, prayer, and community.',
+                        helperText: _sharedFieldHelper(
+                          selectedParent,
+                          selectedParent?.bio ?? '',
+                          'description',
+                        ),
+                        helperMaxLines: 2,
                       ),
                     ),
-                    if (!_hasChildCampuses && eligibleParents.isNotEmpty) ...[
+                    if (!widget.isCreatingParent) ...[
                       const SizedBox(height: 16),
                       Card(
                         elevation: 0,
@@ -487,7 +777,9 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                           ),
                         ),
                         child: ExpansionTile(
-                          initiallyExpanded: _selectedParentChurchId != null,
+                          initiallyExpanded:
+                              _selectedParentChurchId != null ||
+                              _hasSelectedChildren,
                           shape: const Border(),
                           collapsedShape: const Border(),
                           leading: const Icon(Icons.account_tree_outlined),
@@ -495,7 +787,9 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                           subtitle: Text(
                             selectedParent != null
                                 ? 'Campus of ${selectedParent.name}'
-                                : 'Most churches can leave this blank (None).',
+                                : (_hasSelectedChildren
+                                      ? 'Parent of ${_selectedChildIds.length} ${_selectedChildIds.length == 1 ? 'campus' : 'campuses'}'
+                                      : 'Most churches can leave this blank (None).'),
                           ),
                           childrenPadding: const EdgeInsets.fromLTRB(
                             16,
@@ -504,59 +798,139 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                             16,
                           ),
                           children: [
-                            InputDecorator(
-                              decoration: const InputDecoration(
-                                labelText: 'Parent Church',
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
+                            if (!_hasSelectedChildren) ...[
+                              InputDecorator(
+                                decoration: const InputDecoration(
+                                  labelText: 'Parent Church',
+                                  border: OutlineInputBorder(),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 4,
+                                  ),
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String?>(
+                                    value: eligibleParents.any(
+                                      (c) => c.id == _selectedParentChurchId,
+                                    )
+                                        ? _selectedParentChurchId
+                                        : null,
+                                    isExpanded: true,
+                                    onChanged: _isSubmitting
+                                        ? null
+                                        : (value) {
+                                            setState(() {
+                                              _selectedParentChurchId = value;
+                                              _parentChanged = true;
+                                            });
+                                          },
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('None — Standalone church'),
+                                      ),
+                                      for (final parent in eligibleParents)
+                                        DropdownMenuItem<String?>(
+                                          value: parent.id,
+                                          child: Text(
+                                            parent.churchDetails?.cityStateZip
+                                                        .isNotEmpty ==
+                                                    true
+                                                ? '${parent.name} (${parent.churchDetails!.cityStateZip})'
+                                                : parent.name,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String?>(
-                                  value: eligibleParents.any(
-                                    (c) => c.id == _selectedParentChurchId,
-                                  )
-                                      ? _selectedParentChurchId
-                                      : null,
-                                  isExpanded: true,
-                                  onChanged: _isSubmitting
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  onPressed: _isSubmitting
                                       ? null
-                                      : (value) {
-                                          setState(() {
-                                            _selectedParentChurchId = value;
-                                            _parentChanged = true;
-                                          });
-                                        },
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('None — Standalone church'),
+                                      : _openCreateParentChurch,
+                                  icon: const Icon(
+                                    Icons.add_business_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('Create New Parent Church'),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Leave as "None" for standalone churches. Campuses inherit official beliefs and shared fields (Website, Denomination, Phone, Description) when left blank, while keeping their own address & Maps link.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (_selectedParentChurchId == null &&
+                                eligibleChildren.isNotEmpty) ...[
+                              if (!_hasSelectedChildren)
+                                const Divider(height: 24),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Child Campuses',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                    for (final parent in eligibleParents)
-                                      DropdownMenuItem<String?>(
-                                        value: parent.id,
-                                        child: Text(
-                                          parent.churchDetails?.cityStateZip
-                                                      .isNotEmpty ==
-                                                  true
-                                              ? '${parent.name} (${parent.churchDetails!.cityStateZip})'
-                                              : parent.name,
-                                          overflow: TextOverflow.ellipsis,
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _isSubmitting
+                                        ? null
+                                        : _openSelectExistingCampuses,
+                                    icon: const Icon(
+                                      Icons.checklist_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      _selectedChildIds.isEmpty
+                                          ? 'Select Existing Campuses'
+                                          : 'Manage (${_selectedChildIds.length})',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_selectedChildIds.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final childId in _selectedChildIds)
+                                      if (_findChurchById(childId) != null)
+                                        InputChip(
+                                          label: Text(
+                                            _findChurchById(childId)!.name,
+                                          ),
+                                          onDeleted: _isSubmitting
+                                              ? null
+                                              : () {
+                                                  setState(() {
+                                                    _selectedChildIds.remove(
+                                                      childId,
+                                                    );
+                                                  });
+                                                },
                                         ),
-                                      ),
                                   ],
                                 ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Leave as "None" for standalone churches. Campuses inherit official doctrinal answers from their parent church while keeping their own address and member scores.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
+                              ] else ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Already added campus locations earlier? Select them here to group them under this parent church.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ],
                         ),
                       ),
@@ -630,9 +1004,11 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
                             ? (_isEditing ? 'Saving...' : 'Adding...')
                             : (_isEditing
                                   ? 'Save Changes'
-                                  : (isAddingCampus
-                                        ? 'Add Campus'
-                                        : 'Add Church')),
+                                  : (widget.isCreatingParent
+                                        ? 'Create Parent Church'
+                                        : (isAddingCampus
+                                              ? 'Add Campus'
+                                              : 'Add Church'))),
                       ),
                     ),
                   ],

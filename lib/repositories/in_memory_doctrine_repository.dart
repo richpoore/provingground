@@ -26,6 +26,8 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   final Set<String> _connectedIds = {};
   final List<QuestionFeedback> _feedback = [];
   int _nextFeedbackId = 1;
+  int _nextChurchId = 1;
+  int _nextQuestionId = 1;
   final int veteranThreshold;
 
   AuthUserSession? _session;
@@ -219,7 +221,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       throw StateError('Veteran or Admin privileges required.');
     }
     final question = Question(
-      id: 'community_${DateTime.now().microsecondsSinceEpoch}',
+      id: 'community_${_nextQuestionId++}',
       topic: topic.trim(),
       prompt: prompt.trim(),
       submittedBy: _session?.username ?? 'veteran',
@@ -386,7 +388,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     ].join(' · ');
 
     final church = MatchProfile.church(
-      id: 'church_${DateTime.now().microsecondsSinceEpoch}',
+      id: 'church_${_nextChurchId++}',
       name: name.trim(),
       subtitle: subtitle,
       bio: bio.trim(),
@@ -525,6 +527,50 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     );
     _profiles[idx] = updated;
     return _resolvedProfiles().firstWhere((p) => p.id == churchId);
+  }
+
+  @override
+  Future<void> setChurchParent({
+    required String churchId,
+    required String? parentChurchId,
+  }) async {
+    final idx = _profiles.indexWhere((p) => p.id == churchId);
+    if (idx == -1) {
+      throw StateError('Church not found.');
+    }
+    final existing = _profiles[idx];
+    if (parentChurchId == existing.parentChurchId) return;
+
+    if (parentChurchId != null) {
+      final parentIdx = _profiles.indexWhere((p) => p.id == parentChurchId);
+      if (parentIdx == -1 || parentChurchId == churchId) {
+        throw StateError('Invalid parent church.');
+      }
+      final parent = _profiles[parentIdx];
+      final currentUser = _session != null ? await fetchCurrentProfile() : null;
+      if (!parent.canAddCampusBy(currentUser)) {
+        throw StateError(
+          'This parent church does not allow community members to add campuses.',
+        );
+      }
+    }
+
+    _profiles[idx] = MatchProfile.church(
+      id: existing.id,
+      name: existing.name,
+      subtitle: existing.subtitle,
+      bio: existing.bio,
+      verificationStatus:
+          existing.verificationStatus ?? ChurchVerificationStatus.unverified,
+      affiliatedMemberCount: existing.affiliatedMemberCount ?? 0,
+      createdBy: existing.createdBy,
+      claimedBy: existing.claimedBy,
+      parentChurchId: parentChurchId,
+      allowCommunityCampuses: existing.allowCommunityCampuses,
+      churchDetails: existing.churchDetails,
+      officialAnswerDistributions: existing.officialAnswerDistributions,
+      compiledAnswerDistributions: existing.compiledAnswerDistributions,
+    );
   }
 
   @override

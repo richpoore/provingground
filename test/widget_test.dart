@@ -726,4 +726,200 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'supports creating a parent inline from a child, linking existing campuses from a parent, and sharing parent website while keeping independent campus locations',
+    (WidgetTester tester) async {
+      final repo = InMemoryDoctrineRepository(initialRole: UserRole.admin);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
+
+      // Sign in as admin and answer Question 1 so Discover Matches unlocks.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'richpoore@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      // Create two standalone churches first (before any parent church exists).
+      await repo.createChurch(
+        name: 'Mission City — Northwest',
+        address: '100 NW Loop',
+        city: 'San Antonio',
+        state: 'TX',
+        zipCode: '78249',
+        websiteUrl: 'https://missioncity.org',
+        affiliateCreator: false,
+      );
+      await repo.createChurch(
+        name: 'Mission City — Central',
+        address: '200 Central Ave',
+        city: 'San Antonio',
+        state: 'TX',
+        zipCode: '78212',
+        affiliateCreator: false,
+      );
+
+      // Answer 1 question to open Discover Matches.
+      await tester.tap(find.text('Start Question Engine'));
+      await tester.pumpAndSettle();
+      final firstOpt = find.text(sampleQuestions.first.options.first.text);
+      await tester.ensureVisible(firstOpt);
+      await tester.pumpAndSettle();
+      await tester.tap(firstOpt);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      for (var i = 1; i < sampleQuestions.length; i++) {
+        await tester.tap(find.text('Skip'));
+        await tester.pumpAndSettle();
+      }
+
+      final exploreBtn = find.text('Explore Matches (Churches & People)');
+      await tester.ensureVisible(exploreBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(exploreBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Churches'));
+      await tester.pumpAndSettle();
+
+      // 1. Open Mission City — Northwest and create its parent church inline.
+      final nwFinder = find.text('Mission City — Northwest');
+      await tester.dragUntilVisible(
+        nwFinder,
+        find.byType(ListView).first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(nwFinder);
+      await tester.pumpAndSettle();
+
+      final createParentBtn = find.text('Create Parent Church');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(createParentBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(createParentBtn);
+      await tester.pumpAndSettle();
+
+      // Verify Create Parent Church screen opened with shared fields prefilled.
+      expect(find.text('Create a Parent Church'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Parent Church Name *'),
+        'Mission City Church',
+      );
+
+      final submitParentBtn = find.widgetWithText(
+        ElevatedButton,
+        'Create Parent Church',
+      );
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -900),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(submitParentBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitParentBtn);
+      await tester.pumpAndSettle();
+
+      // Campus screen now immediately shows it is a campus of Mission City Church
+      // and inherits the shared website while keeping its own address.
+      expect(
+        find.textContaining('Campus of Mission City Church'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('https://missioncity.org · Shared with Mission City Church'),
+        findsOneWidget,
+      );
+
+      // Update the parent's website and verify Northwest inherits the new URL live.
+      var allChurches = await repo.fetchChurches();
+      final parent = allChurches.firstWhere(
+        (c) => c.name == 'Mission City Church',
+      );
+      await repo.updateChurch(
+        churchId: parent.id,
+        name: parent.name,
+        city: 'San Antonio',
+        state: 'TX',
+        websiteUrl: 'https://missioncity.church',
+      );
+
+      allChurches = await repo.fetchChurches();
+      final nwUpdated = allChurches.firstWhere(
+        (c) => c.name == 'Mission City — Northwest',
+      );
+      expect(nwUpdated.isWebsiteInherited, isTrue);
+      expect(
+        nwUpdated.effectiveChurchDetails.websiteUrl,
+        'https://missioncity.church',
+      );
+      expect(nwUpdated.effectiveChurchDetails.address, '100 NW Loop');
+
+      // 2. Return to Discover Matches, open Mission City Church, and link
+      // existing standalone campus "Mission City — Central" from the parent.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Discover Matches'), findsOneWidget);
+      await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+
+      final parentFinder = find.text('Mission City Church');
+      await tester.dragUntilVisible(
+        parentFinder,
+        find.byType(ListView).first,
+        const Offset(0, -300),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(parentFinder);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Campuses (1)'), findsOneWidget);
+
+      final linkExistingBtn = find.text('Link Existing');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(linkExistingBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(linkExistingBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Link Existing Campuses'), findsOneWidget);
+      await tester.tap(find.text('Mission City — Central'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Link (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Campuses (2)'), findsOneWidget);
+
+      // Verify Central now inherits Mission City Church's website while keeping
+      // its own independent address.
+      allChurches = await repo.fetchChurches();
+      final central = allChurches.firstWhere(
+        (c) => c.name == 'Mission City — Central',
+      );
+      expect(central.parentChurchId, parent.id);
+      expect(central.isWebsiteInherited, isTrue);
+      expect(
+        central.effectiveChurchDetails.websiteUrl,
+        'https://missioncity.church',
+      );
+      expect(central.effectiveChurchDetails.address, '200 Central Ave');
+    },
+  );
 }
