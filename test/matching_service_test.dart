@@ -297,4 +297,25 @@ void main() {
       },
     );
   });
+
+  group('Core question bank coverage', () {
+    test('includes at least 2 curated questions for all 10 doctrinal domains', () {
+      expect(DoctrinalDomain.values.length, 10);
+      final ids = <String>{};
+      for (final domain in DoctrinalDomain.values) {
+        final domainQuestions = sampleQuestions
+            .where((q) => q.domain == domain)
+            .toList();
+        expect(
+          domainQuestions.length,
+          greaterThanOrEqualTo(2),
+          reason: '${domain.displayName} should have at least 2 core questions',
+        );
+        for (final q in domainQuestions) {
+          expect(ids.add(q.id), isTrue, reason: 'Duplicate question id ${q.id}');
+          expect(q.options.length, greaterThanOrEqualTo(3));
+        }
+      }
+    });
+  });
 }

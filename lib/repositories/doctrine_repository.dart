@@ -92,6 +92,7 @@ abstract class DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain domain = DoctrinalDomain.ecclesiology,
   });
 
   Future<Question> updateQuestion({
@@ -99,6 +100,7 @@ abstract class DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain? domain,
   });
 
   Future<void> submitQuestionFeedback({

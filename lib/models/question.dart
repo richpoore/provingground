@@ -1,3 +1,75 @@
+/// The 10 foundational pillars of systematic theology used to organize
+/// questions in The Proving Ground and power the 10-pillar radar visualization.
+enum DoctrinalDomain {
+  theologyProper(
+    dbValue: 'theology_proper',
+    displayName: 'Theology Proper',
+    subtitle: 'Doctrine of God',
+  ),
+  christology(
+    dbValue: 'christology',
+    displayName: 'Christology',
+    subtitle: 'Doctrine of Christ',
+  ),
+  pneumatology(
+    dbValue: 'pneumatology',
+    displayName: 'Pneumatology',
+    subtitle: 'Doctrine of the Holy Spirit',
+  ),
+  bibliology(
+    dbValue: 'bibliology',
+    displayName: 'Bibliology',
+    subtitle: 'Doctrine of Scripture',
+  ),
+  soteriology(
+    dbValue: 'soteriology',
+    displayName: 'Soteriology',
+    subtitle: 'Doctrine of Salvation',
+  ),
+  ecclesiology(
+    dbValue: 'ecclesiology',
+    displayName: 'Ecclesiology',
+    subtitle: 'Doctrine of the Church',
+  ),
+  angelology(
+    dbValue: 'angelology',
+    displayName: 'Angelology',
+    subtitle: 'Doctrine of Angels & Demons',
+  ),
+  anthropology(
+    dbValue: 'anthropology',
+    displayName: 'Anthropology',
+    subtitle: 'Doctrine of Man',
+  ),
+  hamartiology(
+    dbValue: 'hamartiology',
+    displayName: 'Hamartiology',
+    subtitle: 'Doctrine of Sin',
+  ),
+  eschatology(
+    dbValue: 'eschatology',
+    displayName: 'Eschatology',
+    subtitle: 'Doctrine of Last Things',
+  );
+
+  const DoctrinalDomain({
+    required this.dbValue,
+    required this.displayName,
+    required this.subtitle,
+  });
+
+  final String dbValue;
+  final String displayName;
+  final String subtitle;
+
+  static DoctrinalDomain fromDb(String? value) {
+    for (final domain in DoctrinalDomain.values) {
+      if (domain.dbValue == value) return domain;
+    }
+    return DoctrinalDomain.ecclesiology;
+  }
+}
+
 enum TheologicalTradition {
   reformed(
     displayName: 'Reformed',
@@ -96,6 +168,7 @@ class Question {
     required this.topic,
     required this.prompt,
     required this.options,
+    this.domain = DoctrinalDomain.ecclesiology,
     this.submittedBy,
   });
 
@@ -103,6 +176,7 @@ class Question {
   final String topic;
   final String prompt;
   final List<AnswerOption> options;
+  final DoctrinalDomain domain;
 
   /// Username of the veteran user who submitted this question, or `null` for
   /// curated core questions.

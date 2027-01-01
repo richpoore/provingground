@@ -423,7 +423,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                     Text(question.prompt),
                     const SizedBox(height: 6),
                     Text(
-                      '${question.options.length} options'
+                      '${question.domain.displayName} · ${question.options.length} options'
                       '${question.isCommunitySubmitted ? ' · By ${question.submittedBy}' : ' · Core'}'
                       '${openCount > 0 ? ' · $openCount open feedback' : ''}',
                       style: theme.textTheme.bodySmall?.copyWith(

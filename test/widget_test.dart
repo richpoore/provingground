@@ -180,7 +180,14 @@ void main() {
       // Switch to People tab and open Hannah M.'s detail screen.
       await tester.tap(find.text('People'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Hannah M.'));
+      final hannahFinder = find.text('Hannah M.');
+      await tester.dragUntilVisible(
+        hannahFinder,
+        find.byType(ListView).first,
+        const Offset(0, -250),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(hannahFinder);
       await tester.pumpAndSettle();
 
       // Verify both directional bars and Member Information appear on the detail screen.

@@ -327,7 +327,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final rows = await _client
         .from('questions')
         .select(
-          'id, topic, prompt, is_core, sort_order, submitted_by_username, '
+          'id, topic, prompt, doctrinal_domain, is_core, sort_order, submitted_by_username, '
           'question_options(option_index, option_text, tradition_weights)',
         )
         .order('is_core', ascending: false)
@@ -365,6 +365,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         id: row['id'] as String,
         topic: row['topic'] as String,
         prompt: row['prompt'] as String,
+        domain: DoctrinalDomain.fromDb(row['doctrinal_domain'] as String?),
         options: options,
         submittedBy: row['submitted_by_username'] as String?,
       );
@@ -376,6 +377,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain domain = DoctrinalDomain.ecclesiology,
   }) async {
     final session = _currentSession ?? await restoreSession();
     if (session == null) {
@@ -390,6 +392,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       'id': questionId,
       'topic': trimmedTopic,
       'prompt': trimmedPrompt,
+      'doctrinal_domain': domain.dbValue,
       'is_core': false,
       'submitted_by': session.userId,
       'submitted_by_username': session.username,
@@ -410,6 +413,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       id: questionId,
       topic: trimmedTopic,
       prompt: trimmedPrompt,
+      domain: domain,
       submittedBy: session.username,
       options: [
         for (final text in optionTexts) AnswerOption(text: text.trim()),
@@ -423,6 +427,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain? domain,
   }) async {
     final trimmedTopic = topic.trim();
     final trimmedPrompt = prompt.trim();
@@ -432,6 +437,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .update({
           'topic': trimmedTopic,
           'prompt': trimmedPrompt,
+          if (domain != null) 'doctrinal_domain': domain.dbValue,
         })
         .eq('id', questionId);
 

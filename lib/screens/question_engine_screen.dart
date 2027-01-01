@@ -220,6 +220,14 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                           runSpacing: 6,
                           children: [
                             Chip(
+                              label: Text(_currentQuestion.domain.displayName),
+                              avatar: Icon(
+                                Icons.category_outlined,
+                                size: 18,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                            Chip(
                               label: Text(_currentQuestion.topic),
                               avatar: Icon(
                                 Icons.auto_stories_outlined,

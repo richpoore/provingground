@@ -30,6 +30,7 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
   final _promptController = TextEditingController();
   final List<TextEditingController> _optionControllers = [];
 
+  DoctrinalDomain _selectedDomain = DoctrinalDomain.ecclesiology;
   bool _isSubmitting = false;
 
   bool get _isEditing => widget.initialQuestion != null;
@@ -40,6 +41,7 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
     super.initState();
     final existing = widget.initialQuestion;
     if (existing != null) {
+      _selectedDomain = existing.domain;
       _topicController.text = existing.topic;
       _promptController.text = existing.prompt;
       for (final option in existing.options) {
@@ -99,12 +101,14 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
           topic: _topicController.text.trim(),
           prompt: _promptController.text.trim(),
           optionTexts: optionTexts,
+          domain: _selectedDomain,
         );
       } else {
         saved = await widget.repository.submitQuestion(
           topic: _topicController.text.trim(),
           prompt: _promptController.text.trim(),
           optionTexts: optionTexts,
+          domain: _selectedDomain,
         );
       }
 
@@ -175,6 +179,39 @@ class _SubmitQuestionScreenState extends State<SubmitQuestionScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Doctrinal Domain',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 4,
+                        ),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<DoctrinalDomain>(
+                          value: _selectedDomain,
+                          isExpanded: true,
+                          onChanged: _isSubmitting
+                              ? null
+                              : (value) {
+                                  if (value != null) {
+                                    setState(() => _selectedDomain = value);
+                                  }
+                                },
+                          items: [
+                            for (final domain in DoctrinalDomain.values)
+                              DropdownMenuItem<DoctrinalDomain>(
+                                value: domain,
+                                child: Text(
+                                  '${domain.displayName} (${domain.subtitle})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _topicController,
                       textInputAction: TextInputAction.next,

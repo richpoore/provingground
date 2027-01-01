@@ -223,6 +223,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain domain = DoctrinalDomain.ecclesiology,
   }) async {
     if (!_role.canSubmitQuestions) {
       throw StateError('Veteran or Admin privileges required.');
@@ -231,6 +232,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       id: 'community_${_nextQuestionId++}',
       topic: topic.trim(),
       prompt: prompt.trim(),
+      domain: domain,
       submittedBy: _session?.username ?? 'veteran',
       options: [
         for (final text in optionTexts) AnswerOption(text: text.trim()),
@@ -246,6 +248,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     required String topic,
     required String prompt,
     required List<String> optionTexts,
+    DoctrinalDomain? domain,
   }) async {
     if (!_role.isAdmin) {
       throw StateError('Admin privileges required.');
@@ -268,6 +271,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       id: existing.id,
       topic: topic.trim(),
       prompt: prompt.trim(),
+      domain: domain ?? existing.domain,
       submittedBy: existing.submittedBy,
       options: updatedOptions,
     );
