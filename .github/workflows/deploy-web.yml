@@ -30,26 +30,34 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build Flutter Web (release)
-        run: flutter build web --release
-        # When you split into separate Dev and Prod Supabase projects later,
-        # pass `--dart-define` here based on github.ref_name:
-        # run: |
-        #   flutter build web --release \
-        #     --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
-        #     --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      - name: Build Flutter Web (staging / preview)
+        if: github.ref_name != 'main'
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=staging \
+            --dart-define=APP_URL=https://testing.doctrinediscovered.app \
+            --dart-define=LANDING_URL=https://testing.doctrinediscovered.com
 
-      - name: Deploy preview branch to doctrine-discovered.pages.dev
+      - name: Build Flutter Web (production / main)
+        if: github.ref_name == 'main'
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=production \
+            --dart-define=APP_URL=https://doctrinediscovered.app \
+            --dart-define=LANDING_URL=https://doctrinediscovered.com
+
+      - name: Deploy preview branch to staging (testing.doctrinediscovered.app)
         if: github.ref_name != 'main'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # Direct Upload Pages projects use `main` as their Production branch,
-          # so `--branch=main` publishes `preview` to https://doctrine-discovered.pages.dev.
+          # so `--branch=main` publishes `preview` to doctrine-discovered.pages.dev
+          # and its attached custom domain (testing.doctrinediscovered.app).
           command: pages deploy build/web --project-name=doctrine-discovered --branch=main
 
-      # - name: Deploy main branch to doctrine-discovered-prod (custom domain)
+      # - name: Deploy main branch to production (doctrinediscovered.app)
       #   if: github.ref_name == 'main'
       #   uses: cloudflare/wrangler-action@v3
       #   with:

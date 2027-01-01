@@ -52,11 +52,26 @@
       </nav>
 
       <div class="nav-actions">
-        <span class="status-badge">Coming Soon</span>
+        <span class="status-badge" data-prelaunch-only>Coming Soon</span>
         <a
           class="btn btn--primary btn--sm"
           href="mailto:hello@doctrinediscovered.com?subject=Early%20Access%20%E2%80%94%20Doctrine%20Discovered"
+          data-prelaunch-only
         >Request Early Access</a>
+        <a
+          class="btn btn--secondary btn--sm"
+          href="https://doctrinediscovered.app"
+          data-app-link
+          data-app-only
+          hidden
+        >Log In</a>
+        <a
+          class="btn btn--primary btn--sm"
+          href="https://doctrinediscovered.app"
+          data-app-link
+          data-app-only
+          hidden
+        >Launch App</a>
       </div>
     </div>
   </header>
@@ -152,10 +167,34 @@
       <nav aria-label="Footer navigation">
         <ul class="footer-links">
           <li><a href="./">Home</a></li>
+          <li data-app-only hidden><a href="https://doctrinediscovered.app" data-app-link>Launch App</a></li>
           <li><a href="support.html">Support &amp; Contact</a></li>
         </ul>
       </nav>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var isTesting = window.location.hostname.indexOf('testing.') === 0;
+      var appUrl = isTesting
+        ? 'https://testing.doctrinediscovered.app'
+        : 'https://doctrinediscovered.app';
+      var appLinks = document.querySelectorAll('a[data-app-link]');
+      for (var i = 0; i < appLinks.length; i++) {
+        appLinks[i].href = appUrl;
+      }
+      if (isTesting) {
+        var prelaunchEls = document.querySelectorAll('[data-prelaunch-only]');
+        for (var j = 0; j < prelaunchEls.length; j++) {
+          prelaunchEls[j].hidden = true;
+        }
+        var appOnlyEls = document.querySelectorAll('[data-app-only]');
+        for (var k = 0; k < appOnlyEls.length; k++) {
+          appOnlyEls[k].hidden = false;
+        }
+      }
+    })();
+  </script>
 </body>
 </html>

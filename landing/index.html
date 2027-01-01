@@ -76,11 +76,26 @@
       </nav>
 
       <div class="nav-actions">
-        <span class="status-badge">Coming Soon</span>
+        <span class="status-badge" data-prelaunch-only>Coming Soon</span>
         <a
           class="btn btn--primary btn--sm"
           href="mailto:hello@doctrinediscovered.com?subject=Early%20Access%20%E2%80%94%20Doctrine%20Discovered"
+          data-prelaunch-only
         >Request Early Access</a>
+        <a
+          class="btn btn--secondary btn--sm"
+          href="https://doctrinediscovered.app"
+          data-app-link
+          data-app-only
+          hidden
+        >Log In</a>
+        <a
+          class="btn btn--primary btn--sm"
+          href="https://doctrinediscovered.app"
+          data-app-link
+          data-app-only
+          hidden
+        >Get Started</a>
       </div>
     </div>
   </header>
@@ -90,20 +105,36 @@
     <section class="hero" aria-labelledby="hero-heading">
       <div class="container hero-grid">
         <div>
-          <span class="eyebrow">Coming Soon · Featuring The Proving Ground</span>
+          <span class="eyebrow" data-prelaunch-only>Coming Soon · Featuring The Proving Ground</span>
+          <span class="eyebrow" data-app-only hidden>Testing Preview · Featuring The Proving Ground</span>
           <h1 id="hero-heading">Explore, hone, and align your biblical doctrine.</h1>
           <p class="lead">
             <strong>Doctrine Discovered</strong> pairs deep theological reflection with practical church discovery. Step into <strong>The Proving Ground</strong>—our interactive question-and-matching experience—to clarify what you believe, weigh how much each conviction matters, and find believers and churches who share your foundation.
           </p>
-          <div class="hero-actions">
+          <div class="hero-actions" data-prelaunch-only>
             <a
               class="btn btn--primary btn--lg"
               href="mailto:hello@doctrinediscovered.com?subject=Beta%20Access%20Request%20%E2%80%94%20Doctrine%20Discovered"
             >Request Early Access</a>
             <a class="btn btn--secondary btn--lg" href="#doctrines">Explore the 10 Doctrines</a>
           </div>
-          <p class="hero-note">
+          <div class="hero-actions" data-app-only hidden>
+            <a
+              class="btn btn--primary btn--lg"
+              href="https://doctrinediscovered.app"
+              data-app-link
+            >Launch App / Get Started</a>
+            <a
+              class="btn btn--secondary btn--lg"
+              href="https://doctrinediscovered.app"
+              data-app-link
+            >Log In</a>
+          </div>
+          <p class="hero-note" data-prelaunch-only>
             Currently in private preview. Launching soon for believers, pastors, and local churches.
+          </p>
+          <p class="hero-note" data-app-only hidden>
+            Testing preview environment connected to the staging app.
           </p>
         </div>
 
@@ -339,7 +370,15 @@
               <a
                 class="btn btn--primary"
                 href="mailto:hello@doctrinediscovered.com?subject=Individual%20Beta%20Access%20%E2%80%94%20Doctrine%20Discovered"
+                data-prelaunch-only
               >Request Beta Access</a>
+              <a
+                class="btn btn--primary"
+                href="https://doctrinediscovered.app"
+                data-app-link
+                data-app-only
+                hidden
+              >Sign Up &amp; Start Matching</a>
             </div>
           </article>
 
@@ -358,7 +397,15 @@
               <a
                 class="btn btn--primary"
                 href="mailto:hello@doctrinediscovered.com?subject=Church%20Early%20Access%20%E2%80%94%20Doctrine%20Discovered"
+                data-prelaunch-only
               >Register Church Interest</a>
+              <a
+                class="btn btn--primary"
+                href="https://doctrinediscovered.app"
+                data-app-link
+                data-app-only
+                hidden
+              >Launch App to Claim Your Church</a>
             </div>
           </article>
         </div>
@@ -369,16 +416,32 @@
     <section class="section" aria-labelledby="cta-heading">
       <div class="container">
         <div class="cta-banner">
-          <h2 id="cta-heading">Coming Soon: Step Into The Proving Ground</h2>
-          <p>
+          <h2 id="cta-heading" data-prelaunch-only>Coming Soon: Step Into The Proving Ground</h2>
+          <h2 data-app-only hidden>Ready to enter The Proving Ground?</h2>
+          <p data-prelaunch-only>
             Doctrine Discovered is currently in private preview ahead of public launch. Reach out if you'd like early beta access or want your church included at launch.
           </p>
-          <div class="cta-banner__actions">
+          <p data-app-only hidden>
+            Start answering foundational theological questions in minutes, explore how your beliefs align across traditions, and discover churches and believers near you.
+          </p>
+          <div class="cta-banner__actions" data-prelaunch-only>
             <a
               class="btn btn--light btn--lg"
               href="mailto:hello@doctrinediscovered.com?subject=Early%20Access%20%E2%80%94%20Doctrine%20Discovered"
             >Request Early Access</a>
             <a class="btn btn--ghost-light btn--lg" href="support.html">Questions &amp; Contact</a>
+          </div>
+          <div class="cta-banner__actions" data-app-only hidden>
+            <a
+              class="btn btn--light btn--lg"
+              href="https://doctrinediscovered.app"
+              data-app-link
+            >Launch App</a>
+            <a
+              class="btn btn--ghost-light btn--lg"
+              href="https://doctrinediscovered.app"
+              data-app-link
+            >Sign Up</a>
           </div>
         </div>
       </div>
@@ -394,11 +457,35 @@
       </div>
       <nav aria-label="Footer navigation">
         <ul class="footer-links">
+          <li data-app-only hidden><a href="https://doctrinediscovered.app" data-app-link>Launch App</a></li>
           <li><a href="privacy.html">Privacy Policy</a></li>
           <li><a href="support.html">Support &amp; Contact</a></li>
         </ul>
       </nav>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var isTesting = window.location.hostname.indexOf('testing.') === 0;
+      var appUrl = isTesting
+        ? 'https://testing.doctrinediscovered.app'
+        : 'https://doctrinediscovered.app';
+      var appLinks = document.querySelectorAll('a[data-app-link]');
+      for (var i = 0; i < appLinks.length; i++) {
+        appLinks[i].href = appUrl;
+      }
+      if (isTesting) {
+        var prelaunchEls = document.querySelectorAll('[data-prelaunch-only]');
+        for (var j = 0; j < prelaunchEls.length; j++) {
+          prelaunchEls[j].hidden = true;
+        }
+        var appOnlyEls = document.querySelectorAll('[data-app-only]');
+        for (var k = 0; k < appOnlyEls.length; k++) {
+          appOnlyEls[k].hidden = false;
+        }
+      }
+    })();
+  </script>
 </body>
 </html>
