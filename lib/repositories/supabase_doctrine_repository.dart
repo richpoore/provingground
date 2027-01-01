@@ -121,7 +121,7 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
             'show_location_publicly, show_address_publicly, '
             'denomination_background, looking_for, phone, show_phone_publicly, '
             'social_links, show_social_links_publicly, subtitle, bio, '
-            'affiliated_church_id, is_discoverable',
+            'affiliated_church_id, is_discoverable, theme_preference',
           )
           .eq('id', session.userId)
           .single(),
@@ -175,6 +175,9 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
       bio: profileRow['bio'] as String? ?? '',
       isDiscoverable: profileRow['is_discoverable'] as bool? ?? true,
       affiliatedChurchId: profileRow['affiliated_church_id'] as String?,
+      themePreference: AppThemePreference.fromDb(
+        profileRow['theme_preference'] as String?,
+      ),
       role: UserRole.fromString(roleRow?['role'] as String?),
     );
   }
@@ -258,6 +261,19 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         .eq('id', session.userId);
 
     return fetchCurrentProfile();
+  }
+
+  @override
+  Future<void> updateThemePreference(AppThemePreference preference) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) return;
+    await _client
+        .from('profiles')
+        .update({
+          'theme_preference': preference.name,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', session.userId);
   }
 
   @override

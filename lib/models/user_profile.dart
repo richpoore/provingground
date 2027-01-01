@@ -1,3 +1,20 @@
+enum AppThemePreference {
+  system(label: 'System'),
+  light(label: 'Light'),
+  dark(label: 'Dark');
+
+  const AppThemePreference({required this.label});
+
+  final String label;
+
+  static AppThemePreference fromDb(String? value) {
+    for (final pref in AppThemePreference.values) {
+      if (pref.name == value) return pref;
+    }
+    return AppThemePreference.system;
+  }
+}
+
 enum UserRole {
   member(displayName: 'Member'),
   veteran(displayName: 'Veteran'),
@@ -43,6 +60,7 @@ class UserProfile {
     required this.isDiscoverable,
     required this.role,
     this.affiliatedChurchId,
+    this.themePreference = AppThemePreference.system,
   });
 
   final String id;
@@ -66,6 +84,7 @@ class UserProfile {
   final bool isDiscoverable;
   final UserRole role;
   final String? affiliatedChurchId;
+  final AppThemePreference themePreference;
 
   String get locationLabel {
     if (city.isNotEmpty && state.isNotEmpty) return '$city, $state';
@@ -95,6 +114,7 @@ class UserProfile {
     UserRole? role,
     String? affiliatedChurchId,
     bool clearAffiliatedChurch = false,
+    AppThemePreference? themePreference,
   }) {
     return UserProfile(
       id: id,
@@ -122,6 +142,7 @@ class UserProfile {
       affiliatedChurchId: clearAffiliatedChurch
           ? null
           : (affiliatedChurchId ?? this.affiliatedChurchId),
+      themePreference: themePreference ?? this.themePreference,
     );
   }
 }

@@ -75,6 +75,8 @@ abstract class DoctrineRepository {
     String? affiliatedChurchId,
   });
 
+  Future<void> updateThemePreference(AppThemePreference preference);
+
   Future<int> fetchVeteranThreshold();
 
   Future<List<ManagedUserRole>> fetchManageableUsers();

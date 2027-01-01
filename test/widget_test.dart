@@ -28,7 +28,10 @@ void main() {
       expect(find.text('Please enter your password.'), findsOneWidget);
 
       // 2. Switch to Create Account mode and validate username + short password.
-      await tester.tap(find.text('New here? Create Account'));
+      final toggleToSignUp = find.text('New here? Create Account');
+      await tester.ensureVisible(toggleToSignUp);
+      await tester.pumpAndSettle();
+      await tester.tap(toggleToSignUp);
       await tester.pump();
 
       final usernameFieldFinder = find.widgetWithText(
@@ -38,7 +41,10 @@ void main() {
       await tester.enterText(usernameFieldFinder, 'peter'); // 5 chars
       await tester.enterText(emailFieldFinder, 'not-an-email');
       await tester.enterText(passwordFieldFinder, '1234567'); // 7 chars
-      await tester.tap(find.text('Create Account'));
+      final createAccountBtn = find.text('Create Account');
+      await tester.ensureVisible(createAccountBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(createAccountBtn);
       await tester.pump();
 
       expect(
@@ -70,7 +76,10 @@ void main() {
       await tester.enterText(emailFieldFinder, 'augustine@hippo.org');
       await tester.enterText(passwordFieldFinder, 'grace alone');
 
-      await tester.tap(find.text('Create Account'));
+      final createAccountSubmit = find.text('Create Account');
+      await tester.ensureVisible(createAccountSubmit);
+      await tester.pumpAndSettle();
+      await tester.tap(createAccountSubmit);
       await tester.pumpAndSettle();
 
       expect(find.text('Welcome, augustine!'), findsOneWidget);
@@ -289,14 +298,14 @@ void main() {
       expect(find.text('Contribute a Question'), findsNothing);
       expect(find.textContaining('0/10'), findsOneWidget);
 
-      // 2. Open Edit Profile & Church, add a new church, and save profile.
-      final profileBtn = find.text('Edit Profile & Church');
+      // 2. Open Profile & Settings, add a new church, and save profile.
+      final profileBtn = find.text('Profile & Settings');
       await tester.ensureVisible(profileBtn);
       await tester.pumpAndSettle();
       await tester.tap(profileBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('My Profile & Church'), findsOneWidget);
+      expect(find.text('Profile & Settings'), findsOneWidget);
 
       // Verify Name * and Email Address * are pre-populated and Home Address -> ZIP exist.
       expect(find.widgetWithText(TextFormField, 'Name *'), findsOneWidget);
@@ -438,7 +447,7 @@ void main() {
     expect(find.text('Admin'), findsOneWidget);
     expect(find.text('Contribute a Question'), findsOneWidget);
 
-    final adminProfileBtn = find.text('Edit Profile & Church');
+    final adminProfileBtn = find.text('Profile & Settings');
     await tester.ensureVisible(adminProfileBtn);
     await tester.pumpAndSettle();
     await tester.tap(adminProfileBtn);
@@ -447,7 +456,7 @@ void main() {
     final promoteBtn = find.text('Promote Veteran');
     await tester.drag(
       find.byType(SingleChildScrollView).last,
-      const Offset(0, -2200),
+      const Offset(0, -2400),
     );
     await tester.pumpAndSettle();
     await tester.ensureVisible(promoteBtn);
@@ -530,6 +539,8 @@ void main() {
       );
 
       final saveQuestionBtn = find.text('Save Question');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await tester.drag(
         find.byType(SingleChildScrollView).last,
         const Offset(0, -500),
@@ -920,6 +931,67 @@ void main() {
         'https://missioncity.church',
       );
       expect(central.effectiveChurchDetails.address, '200 Central Ave');
+    },
+  );
+
+  testWidgets(
+    'defaults to system theme and lets users switch between Dark, Light, and System in Profile & Settings',
+    (WidgetTester tester) async {
+      final repo = InMemoryDoctrineRepository(initialRole: UserRole.member);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
+
+      MaterialApp currentApp() =>
+          tester.widget<MaterialApp>(find.byType(MaterialApp));
+
+      // Defaults to system theme preference.
+      expect(currentApp().themeMode, ThemeMode.system);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'themeuser@example.org',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      final settingsBtn = find.text('Profile & Settings');
+      await tester.ensureVisible(settingsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(settingsBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Appearance'), findsOneWidget);
+
+      // Switch to Dark Mode.
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(currentApp().themeMode, ThemeMode.dark);
+      expect(
+        (await repo.fetchCurrentProfile()).themePreference,
+        AppThemePreference.dark,
+      );
+
+      // Switch to Light Mode.
+      await tester.tap(find.text('Light'));
+      await tester.pumpAndSettle();
+      expect(currentApp().themeMode, ThemeMode.light);
+      expect(
+        (await repo.fetchCurrentProfile()).themePreference,
+        AppThemePreference.light,
+      );
+
+      // Switch back to System Mode.
+      await tester.tap(find.text('System'));
+      await tester.pumpAndSettle();
+      expect(currentApp().themeMode, ThemeMode.system);
+      expect(
+        (await repo.fetchCurrentProfile()).themePreference,
+        AppThemePreference.system,
+      );
     },
   );
 }

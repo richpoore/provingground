@@ -49,6 +49,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   String _bio = '';
   bool _isDiscoverable = true;
   String? _affiliatedChurchId;
+  AppThemePreference _themePreference = AppThemePreference.system;
 
   final List<ManagedUserRole> _managedUsers = [
     const ManagedUserRole(
@@ -129,6 +130,7 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       isDiscoverable: _isDiscoverable,
       role: _role,
       affiliatedChurchId: _affiliatedChurchId,
+      themePreference: _themePreference,
     );
   }
 
@@ -182,6 +184,11 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
     _isDiscoverable = isDiscoverable;
     _affiliatedChurchId = affiliatedChurchId;
     return fetchCurrentProfile();
+  }
+
+  @override
+  Future<void> updateThemePreference(AppThemePreference preference) async {
+    _themePreference = preference;
   }
 
   @override

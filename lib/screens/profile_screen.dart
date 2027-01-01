@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/match_profile.dart';
 import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
+import '../theme/app_theme.dart';
 import 'add_church_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -48,6 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _showPhonePublicly = false;
   bool _showSocialLinksPublicly = false;
   String? _selectedChurchId;
+  AppThemePreference _themePreference = AppThemePreference.system;
 
   bool _isLoading = true;
   bool _isSaving = false;
@@ -158,8 +160,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _showPhonePublicly = profile.showPhonePublicly;
         _showSocialLinksPublicly = profile.showSocialLinksPublicly;
         _selectedChurchId = profile.affiliatedChurchId;
+        _themePreference = profile.themePreference;
         _isLoading = false;
       });
+      AppThemeScope.maybeOf(context)?.setPreference(profile.themePreference);
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -194,6 +198,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (church.subtitle.isNotEmpty) church.subtitle,
       if (status.isNotEmpty) status,
     ].join(' · ');
+  }
+
+  Future<void> _updateThemePreference(AppThemePreference next) async {
+    if (next == _themePreference) return;
+    final previous = _themePreference;
+    setState(() => _themePreference = next);
+    AppThemeScope.maybeOf(context)?.setPreference(next);
+
+    try {
+      await widget.repository.updateThemePreference(next);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _themePreference = previous);
+      AppThemeScope.maybeOf(context)?.setPreference(previous);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save your theme preference right now.'),
+        ),
+      );
+    }
   }
 
   Future<void> _handleSave() async {
@@ -478,7 +502,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Profile & Church'),
+        title: const Text('Profile & Settings'),
         centerTitle: true,
       ),
       body: _isLoading
@@ -589,6 +613,70 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 ),
                               ),
                             ),
+                          const SizedBox(height: 16),
+                          Card(
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              side: BorderSide(
+                                color: theme.colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(
+                                    'Appearance',
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.bold),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Defaults to your device theme. Switch between Dark Mode and Light Mode anytime.',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SegmentedButton<AppThemePreference>(
+                                    showSelectedIcon: false,
+                                    segments: const [
+                                      ButtonSegment<AppThemePreference>(
+                                        value: AppThemePreference.system,
+                                        label: Text('System'),
+                                        icon: Icon(
+                                          Icons.brightness_auto_outlined,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      ButtonSegment<AppThemePreference>(
+                                        value: AppThemePreference.light,
+                                        label: Text('Light'),
+                                        icon: Icon(
+                                          Icons.light_mode_outlined,
+                                          size: 18,
+                                        ),
+                                      ),
+                                      ButtonSegment<AppThemePreference>(
+                                        value: AppThemePreference.dark,
+                                        label: Text('Dark'),
+                                        icon: Icon(
+                                          Icons.dark_mode_outlined,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ],
+                                    selected: {_themePreference},
+                                    onSelectionChanged: (selection) {
+                                      _updateThemePreference(selection.first);
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                           const SizedBox(height: 20),
                           Text(
                             'Basic Information',

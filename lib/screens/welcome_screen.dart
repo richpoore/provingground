@@ -4,6 +4,7 @@ import '../models/question.dart';
 import '../models/question_feedback.dart';
 import '../models/user_profile.dart';
 import '../repositories/doctrine_repository.dart';
+import '../theme/app_theme.dart';
 import 'admin_feedback_screen.dart';
 import 'login_screen.dart';
 import 'match_discovery_screen.dart';
@@ -62,6 +63,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             .length;
       }
       if (!mounted) return;
+      AppThemeScope.maybeOf(context)?.setPreference(profile.themePreference);
       setState(() {
         _profile = profile;
         _questions = results[1] as List<Question>;
@@ -84,6 +86,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   Future<void> _handleLogout() async {
     await widget.repository.signOut();
     if (!mounted) return;
+    AppThemeScope.maybeOf(context)?.setPreference(AppThemePreference.system);
     Navigator.pushReplacement(
       context,
       MaterialPageRoute<void>(
@@ -174,11 +177,27 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Doctrine Discovered'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.asset(
+                AppTheme.logoMarkAsset,
+                width: 28,
+                height: 28,
+                fit: BoxFit.cover,
+                semanticLabel: 'Doctrine Discovered logo',
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Text('Doctrine Discovered'),
+          ],
+        ),
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'My Profile & Church',
+            tooltip: 'Profile & Settings',
             onPressed: _openProfile,
             icon: const Icon(Icons.account_circle_outlined),
           ),
@@ -194,10 +213,17 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    Icons.waving_hand_rounded,
-                    size: 56,
-                    color: theme.colorScheme.primary,
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Image.asset(
+                        AppTheme.logoMarkAsset,
+                        width: 76,
+                        height: 76,
+                        fit: BoxFit.cover,
+                        semanticLabel: 'Doctrine Discovered logo',
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Text(
@@ -315,8 +341,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             const SizedBox(height: 10),
                             OutlinedButton.icon(
                               onPressed: _openProfile,
-                              icon: const Icon(Icons.church_outlined),
-                              label: const Text('Edit Profile & Church'),
+                              icon: const Icon(Icons.tune_outlined),
+                              label: const Text('Profile & Settings'),
                             ),
                             const SizedBox(height: 10),
                             if (role.canSubmitQuestions)
