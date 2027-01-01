@@ -9,6 +9,7 @@ class AddChurchScreen extends StatefulWidget {
     required this.repository,
     this.existingChurches = const [],
     this.initialChurch,
+    this.defaultAffiliate = true,
   });
 
   final DoctrineRepository repository;
@@ -16,6 +17,10 @@ class AddChurchScreen extends StatefulWidget {
 
   /// When provided, this screen opens in Edit mode for an existing church.
   final MatchProfile? initialChurch;
+
+  /// Initial checked state for the "Affiliate my profile" checkbox when
+  /// creating a new church (set to `false` when adding from the Admin tab).
+  final bool defaultAffiliate;
 
   @override
   State<AddChurchScreen> createState() => _AddChurchScreenState();
@@ -34,7 +39,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   final _googleBusinessController = TextEditingController();
   final _bioController = TextEditingController();
 
-  bool _affiliateCreator = true;
+  late bool _affiliateCreator;
   bool _isSubmitting = false;
   List<MatchProfile> _similarChurches = const [];
 
@@ -43,6 +48,7 @@ class _AddChurchScreenState extends State<AddChurchScreen> {
   @override
   void initState() {
     super.initState();
+    _affiliateCreator = widget.defaultAffiliate;
     final existing = widget.initialChurch;
     if (existing != null) {
       final details = existing.churchDetails;

@@ -340,11 +340,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                               const SizedBox(height: 10),
                               OutlinedButton.icon(
                                 onPressed: _openAdminFeedback,
-                                icon: const Icon(Icons.rate_review_outlined),
+                                icon: const Icon(Icons.admin_panel_settings_outlined),
                                 label: Text(
                                   _openFeedbackCount > 0
-                                      ? 'Admin: Feedback & Questions ($_openFeedbackCount open)'
-                                      : 'Admin: Feedback & Questions',
+                                      ? 'Admin Dashboard ($_openFeedbackCount open)'
+                                      : 'Admin Dashboard',
                                 ),
                               ),
                             ],

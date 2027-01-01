@@ -505,9 +505,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      final adminFeedbackBtn = find.text(
-        'Admin: Feedback & Questions (1 open)',
-      );
+      final adminFeedbackBtn = find.text('Admin Dashboard (1 open)');
       expect(adminFeedbackBtn, findsOneWidget);
 
       await tester.ensureVisible(adminFeedbackBtn);
@@ -554,6 +552,39 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No open question feedback right now.'), findsOneWidget);
+
+      // 4. Switch to Churches tab in Admin Dashboard and edit a church without affiliating.
+      await tester.tap(find.text('Churches'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Grace Covenant Church'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Edit Church'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone Number (optional)'),
+        '(512) 555-7777',
+      );
+
+      final saveChurchBtn = find.text('Save Changes');
+      await tester.drag(
+        find.byType(SingleChildScrollView).last,
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(saveChurchBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(saveChurchBtn);
+      await tester.pumpAndSettle();
+
+      final updatedChurches = await adminRepo.fetchChurches();
+      final grace = updatedChurches.firstWhere(
+        (c) => c.name == 'Grace Covenant Church',
+      );
+      expect(grace.churchDetails?.phone, '(512) 555-7777');
+
+      final adminProfile = await adminRepo.fetchCurrentProfile();
+      expect(adminProfile.affiliatedChurchId, isNull);
     },
   );
 }

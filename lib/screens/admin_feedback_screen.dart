@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/match_profile.dart';
 import '../models/question.dart';
 import '../models/question_feedback.dart';
 import '../repositories/doctrine_repository.dart';
+import 'add_church_screen.dart';
 import 'submit_question_screen.dart';
 
 class AdminFeedbackScreen extends StatefulWidget {
@@ -22,6 +24,7 @@ class AdminFeedbackScreen extends StatefulWidget {
 class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
   List<QuestionFeedback> _feedback = const [];
   List<Question> _questions = const [];
+  List<MatchProfile> _churches = const [];
   bool _onlyOpen = true;
   bool _isLoading = true;
   String? _loadError;
@@ -42,19 +45,52 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
       final results = await Future.wait<dynamic>([
         widget.repository.fetchAllQuestionFeedback(),
         widget.repository.fetchQuestions(),
+        widget.repository.fetchChurches(),
       ]);
       if (!mounted) return;
       setState(() {
         _feedback = results[0] as List<QuestionFeedback>;
         _questions = results[1] as List<Question>;
+        _churches = results[2] as List<MatchProfile>;
         _isLoading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _loadError = 'Could not load question feedback.';
+        _loadError = 'Could not load admin data.';
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _editChurch(MatchProfile church) async {
+    final updated = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: widget.repository,
+          initialChurch: church,
+        ),
+      ),
+    );
+    if (updated != null && mounted) {
+      await _loadData();
+    }
+  }
+
+  Future<void> _addChurchWithoutAffiliation() async {
+    final created = await Navigator.push<MatchProfile?>(
+      context,
+      MaterialPageRoute<MatchProfile?>(
+        builder: (context) => AddChurchScreen(
+          repository: widget.repository,
+          existingChurches: _churches,
+          defaultAffiliate: false,
+        ),
+      ),
+    );
+    if (created != null && mounted) {
+      await _loadData();
     }
   }
 
@@ -404,18 +440,139 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
     );
   }
 
+  Widget _buildChurchesTab(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Column(
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    '${_churches.length} ${_churches.length == 1 ? 'church' : 'churches'}',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    onPressed: _addChurchWithoutAffiliation,
+                    icon: const Icon(Icons.add_business_outlined, size: 18),
+                    label: const Text('Add Church'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _churches.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'No churches in the directory yet.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _churches.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final church = _churches[index];
+                        final status = church.verificationStatus?.badgeLabel;
+                        final location =
+                            church.churchDetails?.cityStateZip ??
+                            church.subtitle;
+                        final denom =
+                            church.churchDetails?.denomination ?? '';
+
+                        return Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: theme.colorScheme.outlineVariant,
+                            ),
+                          ),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            leading: const Icon(Icons.church_outlined),
+                            title: Text(
+                              church.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (location.isNotEmpty || denom.isNotEmpty)
+                                  Text(
+                                    [
+                                      if (location.isNotEmpty) location,
+                                      if (denom.isNotEmpty) denom,
+                                    ].join(' · '),
+                                  ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  [
+                                    ?status,
+                                    church.sourceLabel,
+                                  ].join(' · '),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Edit ${church.name}',
+                              onPressed: () => _editChurch(church),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            onTap: () => _editChurch(church),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Question Feedback & Editor'),
+          title: const Text('Admin Dashboard'),
           centerTitle: true,
           bottom: const TabBar(
             tabs: [
-              Tab(text: 'Feedback Queue'),
-              Tab(text: 'All Questions'),
+              Tab(text: 'Feedback'),
+              Tab(text: 'Questions'),
+              Tab(text: 'Churches'),
             ],
           ),
         ),
@@ -439,6 +596,7 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                 children: [
                   _buildFeedbackTab(context),
                   _buildQuestionsTab(context),
+                  _buildChurchesTab(context),
                 ],
               ),
       ),

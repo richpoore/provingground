@@ -272,10 +272,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  Future<void> _openEditSelectedChurch() async {
-    final church = _selectedChurch;
-    if (church == null) return;
-
+  Future<void> _openEditChurch(MatchProfile church) async {
     final updated = await Navigator.push<MatchProfile?>(
       context,
       MaterialPageRoute<MatchProfile?>(
@@ -292,6 +289,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _churches = refreshedChurches;
       });
     }
+  }
+
+  Future<void> _openEditSelectedChurch() async {
+    final church = _selectedChurch;
+    if (church == null) return;
+    await _openEditChurch(church);
   }
 
   Future<void> _openChurchPicker() async {
@@ -357,6 +360,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 '${church.subtitle} · ${church.verificationStatus?.badgeLabel ?? ''}',
                               ),
                               selected: _selectedChurchId == church.id,
+                              trailing: church.canBeEditedBy(_profile)
+                                  ? IconButton(
+                                      tooltip: 'Edit ${church.name}',
+                                      icon: const Icon(Icons.edit_outlined),
+                                      onPressed: () {
+                                        Navigator.pop(
+                                          sheetContext,
+                                          '__edit__:${church.id}',
+                                        );
+                                      },
+                                    )
+                                  : null,
                               onTap: () =>
                                   Navigator.pop(sheetContext, church.id),
                             ),
@@ -383,6 +398,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted || picked == null) return;
     if (picked == '__add__') {
       await _openAddChurch();
+      return;
+    }
+    if (picked.startsWith('__edit__:')) {
+      final churchId = picked.substring('__edit__:'.length);
+      for (final church in _churches) {
+        if (church.id == churchId) {
+          await _openEditChurch(church);
+          return;
+        }
+      }
       return;
     }
     setState(() {
