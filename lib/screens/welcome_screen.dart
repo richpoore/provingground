@@ -325,9 +325,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                               ),
                               icon: const Icon(Icons.quiz_outlined),
                               label: Text(
-                                answeredCount > 0
-                                    ? 'Review / Update Answers'
-                                    : 'Start Question Engine',
+                                answeredCount == 0
+                                    ? 'Start Question Engine'
+                                    : (answeredCount < questionCount
+                                          ? 'Continue Questions (${questionCount - answeredCount} left)'
+                                          : 'Review / Update Answers'),
                               ),
                             ),
                             if (answeredCount > 0) ...[

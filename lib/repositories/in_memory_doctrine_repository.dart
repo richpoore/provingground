@@ -345,6 +345,22 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
       Map<String, QuestionResponse>.of(_responses);
 
   @override
+  Future<void> saveSingleUserResponse(
+    String questionId,
+    QuestionResponse response,
+  ) async {
+    _responses[questionId] = response;
+    if (_role == UserRole.member && _responses.length >= veteranThreshold) {
+      _role = UserRole.veteran;
+    }
+  }
+
+  @override
+  Future<void> deleteSingleUserResponse(String questionId) async {
+    _responses.remove(questionId);
+  }
+
+  @override
   Future<void> saveUserResponses(
     Map<String, QuestionResponse> responses, {
     required List<String> allQuestionIds,

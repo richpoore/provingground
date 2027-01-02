@@ -443,7 +443,9 @@ class _AdminFeedbackScreenState extends State<AdminFeedbackScreen> {
                               setState(() => _questionSortMode = mode);
                             },
                             itemBuilder: (context) => [
-                              for (final mode in QuestionSortMode.values)
+                              for (final mode in QuestionSortMode.values.where(
+                                (m) => m != QuestionSortMode.random,
+                              ))
                                 PopupMenuItem<QuestionSortMode>(
                                   value: mode,
                                   child: Row(

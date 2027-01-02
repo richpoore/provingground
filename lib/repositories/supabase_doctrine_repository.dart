@@ -575,6 +575,40 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
   }
 
   @override
+  Future<void> saveSingleUserResponse(
+    String questionId,
+    QuestionResponse response,
+  ) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) return;
+
+    await _client.from('user_responses').upsert(
+      {
+        'user_id': session.userId,
+        'question_id': questionId,
+        'my_option_index': response.myAnswerIndex,
+        'acceptable_option_indices': response.acceptableAnswerIndices.toList()
+          ..sort(),
+        'importance': response.importance.name,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      onConflict: 'user_id,question_id',
+    );
+  }
+
+  @override
+  Future<void> deleteSingleUserResponse(String questionId) async {
+    final session = _currentSession ?? await restoreSession();
+    if (session == null) return;
+
+    await _client
+        .from('user_responses')
+        .delete()
+        .eq('user_id', session.userId)
+        .eq('question_id', questionId);
+  }
+
+  @override
   Future<void> saveUserResponses(
     Map<String, QuestionResponse> responses, {
     required List<String> allQuestionIds,

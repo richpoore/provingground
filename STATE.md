@@ -2,7 +2,7 @@
 
 - **Last Updated:** 2027-01-01
 - **Git Branch:** `preview` (base commit `c4ede36` — *"More robust questions"*, with uncommitted working-tree changes for question stats/sorting/filtering and this doc update)
-- **Verification Status:** `flutter analyze` **0 issues** · `flutter test` **19/19 tests passing**
+- **Verification Status:** `flutter analyze` **0 issues** · `flutter test` **20/20 tests passing**
 
 ---
 
@@ -11,8 +11,8 @@
 - **Authentication & Onboarding:** Email/password Sign In & Create Account (`LoginScreen`), session restore + `authStateChanges` listener (`_AuthGate`), email confirmation handling, and Welcome hub (`WelcomeScreen`).
 - **The Proving Ground (Question Engine):**
   - **21 curated core questions** covering all **10 Foundational Doctrines** (≥2 core questions per pillar) in Supabase and `sample_questions.dart`.
-  - Progressive 3-step answer flow: own belief (100%), acceptable alternatives (80%), and 4-step importance slider (`0x`, `1x`, `3x`, `5x`), plus Skip Question.
-  - **Unanswered Only** toggle, **Pick Topic / Domain** browser sheet, and 4-way sorting (**Doctrinal Domain**, **Most Answered**, **Most Feedback**, **Flagged First**).
+  - Progressive 3-step answer flow: own belief (100%), acceptable alternatives (80%), and 4-step importance slider (`0x`, `1x`, `3x`, `5x`), plus Skip Question and immediate per-question auto-save on Next, Previous, Skip, Topic Jump, and Back navigation.
+  - Defaults to **Unanswered** questions in **Random order** (scaling cleanly to hundreds of questions), with 1-tap switching to **Review Answered**, **All**, **Focus on Topic / Domain** browser sheet, and 5-way sorting (**Random**, **Doctrinal Domain**, **Most Answered**, **Most Feedback**, **Flagged First**).
   - Real-time DB triggers maintaining `answer_count`, `feedback_count`, `open_inappropriate_flags`, and `open_misleading_flags`.
   - In-question **Feedback / Flag** bottom sheet supporting **Inappropriate**, **Misleading / Leading Wording**, and **General / Wording Feedback**.
 - **Matching & Discovery:**

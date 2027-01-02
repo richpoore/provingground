@@ -118,6 +118,13 @@ abstract class DoctrineRepository {
 
   Future<Map<String, QuestionResponse>> fetchUserResponses();
 
+  Future<void> saveSingleUserResponse(
+    String questionId,
+    QuestionResponse response,
+  );
+
+  Future<void> deleteSingleUserResponse(String questionId);
+
   Future<void> saveUserResponses(
     Map<String, QuestionResponse> responses, {
     required List<String> allQuestionIds,

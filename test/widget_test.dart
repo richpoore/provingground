@@ -123,17 +123,17 @@ void main() {
         findsOneWidget,
       );
 
-      // Answer Questions 1–4, then skip Question 5 to verify sparse overlap.
+      // Answer Questions 1–20, then skip the last question to verify sparse overlap.
       for (var i = 0; i < sampleQuestions.length; i++) {
-        final question = sampleQuestions[i];
-
         if (i == sampleQuestions.length - 1) {
           await tester.tap(find.text('Skip'));
           await tester.pumpAndSettle();
           break;
         }
 
-        final ownChoiceFinder = find.text(question.options.first.text);
+        final ownChoiceFinder = find.byKey(
+          const ValueKey<String>('own_option_0'),
+        );
         await tester.ensureVisible(ownChoiceFinder);
         await tester.pumpAndSettle();
         await tester.tap(ownChoiceFinder);
@@ -144,9 +144,7 @@ void main() {
             find.text('2. Also acceptable in a match (optional)'),
             findsOneWidget,
           );
-          final altFinder = find.byKey(
-            ValueKey<String>('acceptable_${question.id}_1'),
-          );
+          final altFinder = find.byIcon(Icons.check_box_outline_blank).first;
           await tester.ensureVisible(altFinder);
           await tester.pumpAndSettle();
           await tester.tap(altFinder);
@@ -268,14 +266,22 @@ void main() {
       findsOneWidget,
     );
 
-    // Launch Question Engine and skip to the newly added final question.
+    // Launch Question Engine and focus directly on the newly submitted question.
     await tester.tap(find.text('Start Question Engine'));
     await tester.pumpAndSettle();
 
-    for (var i = 0; i < sampleQuestions.length; i++) {
-      await tester.tap(find.text('Skip'));
-      await tester.pumpAndSettle();
-    }
+    await tester.tap(find.text('Focus on Topic'));
+    await tester.pumpAndSettle();
+
+    final govFinder = find.text('Church Governance');
+    await tester.dragUntilVisible(
+      govFinder,
+      find.byType(ListView).last,
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(govFinder);
+    await tester.pumpAndSettle();
 
     expect(find.text('Church Governance'), findsOneWidget);
     expect(find.text('By augustine'), findsOneWidget);
@@ -628,7 +634,7 @@ void main() {
       await tester.tap(find.text('Start Question Engine'));
       await tester.pumpAndSettle();
 
-      final firstOpt = find.text(sampleQuestions.first.options.first.text);
+      final firstOpt = find.byKey(const ValueKey<String>('own_option_0'));
       await tester.ensureVisible(firstOpt);
       await tester.pumpAndSettle();
       await tester.tap(firstOpt);
@@ -786,7 +792,7 @@ void main() {
       // Answer 1 question to open Discover Matches.
       await tester.tap(find.text('Start Question Engine'));
       await tester.pumpAndSettle();
-      final firstOpt = find.text(sampleQuestions.first.options.first.text);
+      final firstOpt = find.byKey(const ValueKey<String>('own_option_0'));
       await tester.ensureVisible(firstOpt);
       await tester.pumpAndSettle();
       await tester.tap(firstOpt);
@@ -1003,7 +1009,7 @@ void main() {
   );
 
   testWidgets(
-    'supports filtering by Unanswered Only, picking a topic/domain, flagging as Inappropriate, and sorting questions in Admin Dashboard',
+    'defaults to Unanswered in Random order, supports Review Answered, Focus on Topic, flagging as Inappropriate, and sorting in Admin Dashboard',
     (WidgetTester tester) async {
       final repo = InMemoryDoctrineRepository(initialRole: UserRole.admin);
       await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
@@ -1023,28 +1029,41 @@ void main() {
       await tester.tap(find.text('Start Question Engine'));
       await tester.pumpAndSettle();
 
-      // 1. Answer Question 1 (Divine Sovereignty & Providence), then enable Unanswered Only.
-      final q1Opt = find.text(sampleQuestions.first.options.first.text);
-      await tester.ensureVisible(q1Opt);
+      // Defaults to Unanswered + Sort: Random.
+      expect(find.text('Sort: Random'), findsOneWidget);
+      expect(
+        find.text('Unanswered (${sampleQuestions.length})'),
+        findsOneWidget,
+      );
+
+      // 1. Answer 1 question, switch to Review Answered (1), and confirm only that 1 question appears.
+      final firstOpt = find.byKey(const ValueKey<String>('own_option_0'));
+      await tester.ensureVisible(firstOpt);
       await tester.pumpAndSettle();
-      await tester.tap(q1Opt);
+      await tester.tap(firstOpt);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.textContaining('Unanswered Only'));
+      await tester.tap(find.text('Review Answered (1)'));
       await tester.pumpAndSettle();
+      expect(find.text('Question 1 of 1'), findsOneWidget);
 
-      // Deck shrinks from 21 to 20 and advances away from the answered question.
+      // Switch back to Unanswered (20).
+      await tester.tap(
+        find.text('Unanswered (${sampleQuestions.length - 1})'),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.text('Question 1 of ${sampleQuestions.length - 1}'),
         findsOneWidget,
       );
-      expect(find.text('Divine Sovereignty & Providence'), findsNothing);
 
-      // 2. Open Pick Topic / Domain, filter to Eschatology, and jump directly to Resurrection & Eternal Destiny.
-      await tester.tap(find.text('Pick Topic / Domain'));
+      // 2. Open Focus on Topic, filter to All + Eschatology, and jump to Resurrection & Eternal Destiny.
+      await tester.tap(find.text('Focus on Topic'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Pick a Topic & Filter'), findsOneWidget);
+      expect(find.text('Focus on a Topic & Filter'), findsOneWidget);
+      await tester.tap(find.text('All').last);
+      await tester.pumpAndSettle();
       final eschatologyChip = find.text('Eschatology');
       await tester.ensureVisible(eschatologyChip);
       await tester.pumpAndSettle();
@@ -1093,6 +1112,82 @@ void main() {
 
       expect(find.text('Resurrection & Eternal Destiny'), findsOneWidget);
       expect(find.text('Inappropriate (1)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'saves each question immediately on Next, preserves partial answers on Back, and resumes with remaining unanswered questions',
+    (WidgetTester tester) async {
+      final repo = InMemoryDoctrineRepository(initialRole: UserRole.member);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'partial@example.org',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Start Question Engine'));
+      await tester.pumpAndSettle();
+
+      // Answer Question 1 and tap Next -> immediately persisted.
+      final q1Opt = find.byKey(const ValueKey<String>('own_option_0'));
+      await tester.ensureVisible(q1Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(q1Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect((await repo.fetchUserResponses()).length, 1);
+
+      // Answer Question 2 and tap Next -> immediately persisted.
+      final q2Opt = find.byKey(const ValueKey<String>('own_option_0'));
+      await tester.ensureVisible(q2Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(q2Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+
+      expect((await repo.fetchUserResponses()).length, 2);
+
+      // Select an option on Question 3 and press Back without tapping Next.
+      final q3Opt = find.byKey(const ValueKey<String>('own_option_0'));
+      await tester.ensureVisible(q3Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(q3Opt);
+      await tester.pumpAndSettle();
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // All 3 answers are persisted and WelcomeScreen offers continuing the remaining unanswered questions.
+      final remaining = sampleQuestions.length - 3;
+      expect((await repo.fetchUserResponses()).length, 3);
+      expect(
+        find.textContaining(
+          'You\'ve answered 3 of ${sampleQuestions.length} questions.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Explore Matches'), findsOneWidget);
+
+      // Reopen Question Engine -> defaults straight to the remaining 18 unanswered questions.
+      await tester.tap(find.text('Continue Questions ($remaining left)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Question 1 of $remaining'), findsOneWidget);
+
+      // Tapping Review Answered (3) shows the 3 previously answered questions.
+      await tester.tap(find.text('Review Answered (3)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Question 1 of 3'), findsOneWidget);
     },
   );
 }

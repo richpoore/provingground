@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// The 10 foundational pillars of systematic theology used to organize
 /// questions in The Proving Ground and power the 10-pillar radar visualization.
 enum DoctrinalDomain {
@@ -162,7 +164,18 @@ class AnswerOption {
   final Map<TheologicalTradition, int> weights;
 }
 
+enum QuestionAnswerFilter {
+  unanswered(label: 'Unanswered'),
+  answered(label: 'Review Answered'),
+  all(label: 'All');
+
+  const QuestionAnswerFilter({required this.label});
+
+  final String label;
+}
+
 enum QuestionSortMode {
+  random(label: 'Random Order', shortLabel: 'Random'),
   domain(label: 'Doctrinal Domain', shortLabel: 'Domain'),
   mostAnswered(label: 'Most Answered', shortLabel: 'Answered'),
   mostFeedback(label: 'Most Feedback', shortLabel: 'Feedback'),
@@ -243,18 +256,26 @@ class Question {
   }
 
   /// Returns a sorted copy of [questions] according to [mode] with stable,
-  /// predictable tie-breakers.
+  /// predictable tie-breakers (or shuffled when [mode] is
+  /// [QuestionSortMode.random]).
   static List<Question> sortList(
     List<Question> questions,
-    QuestionSortMode mode,
-  ) {
+    QuestionSortMode mode, {
+    math.Random? random,
+  }) {
+    final sorted = List<Question>.of(questions);
+    if (mode == QuestionSortMode.random) {
+      sorted.shuffle(random ?? math.Random());
+      return sorted;
+    }
+
     final originalIndex = <String, int>{
       for (var i = 0; i < questions.length; i++) questions[i].id: i,
     };
-    final sorted = List<Question>.of(questions);
 
     sorted.sort((a, b) {
       int compare = switch (mode) {
+        QuestionSortMode.random => 0,
         QuestionSortMode.domain => a.domain.index.compareTo(b.domain.index),
         QuestionSortMode.mostAnswered => b.answerCount.compareTo(a.answerCount),
         QuestionSortMode.mostFeedback => b.feedbackCount.compareTo(

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/question.dart';
@@ -27,64 +29,92 @@ class QuestionEngineScreen extends StatefulWidget {
 class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   int _currentIndex = 0;
   late final Map<String, QuestionResponse> _responses;
+  late final Set<String> _savedQuestionIds;
+  final Set<String> _dirtyQuestionIds = <String>{};
   late List<Question> _allQuestions;
   late List<Question> _activeQuestions;
+  late Map<String, int> _randomOrderById;
   DoctrinalDomain? _selectedDomain;
-  bool _unansweredOnly = false;
-  QuestionSortMode _sortMode = QuestionSortMode.domain;
+  late QuestionAnswerFilter _answerFilter;
+  QuestionSortMode _sortMode = QuestionSortMode.random;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     _responses = Map<String, QuestionResponse>.of(widget.initialResponses);
+    _savedQuestionIds = Set<String>.of(widget.initialResponses.keys);
     _allQuestions = List<Question>.of(widget.questions);
+    _regenerateRandomOrder();
+
+    final hasUnanswered = _allQuestions.any(
+      (q) => !_responses.containsKey(q.id),
+    );
+    _answerFilter = hasUnanswered
+        ? QuestionAnswerFilter.unanswered
+        : QuestionAnswerFilter.answered;
     _activeQuestions = _computeFilteredQuestions();
+  }
+
+  void _regenerateRandomOrder() {
+    final ids = [for (final q in _allQuestions) q.id]..shuffle(math.Random());
+    _randomOrderById = {
+      for (var i = 0; i < ids.length; i++) ids[i]: i,
+    };
   }
 
   List<Question> _computeFilteredQuestions({
     DoctrinalDomain? domain,
     bool useProvidedDomain = false,
-    bool? unansweredOnly,
+    QuestionAnswerFilter? answerFilter,
     QuestionSortMode? sortMode,
   }) {
     final targetDomain = useProvidedDomain ? domain : _selectedDomain;
-    final targetUnanswered = unansweredOnly ?? _unansweredOnly;
+    final targetFilter = answerFilter ?? _answerFilter;
     final targetSort = sortMode ?? _sortMode;
 
     var list = _allQuestions.where((q) {
       if (targetDomain != null && q.domain != targetDomain) return false;
-      if (targetUnanswered && _responses.containsKey(q.id)) return false;
-      return true;
+      final isAnswered = _responses.containsKey(q.id);
+      return switch (targetFilter) {
+        QuestionAnswerFilter.unanswered => !isAnswered,
+        QuestionAnswerFilter.answered => isAnswered,
+        QuestionAnswerFilter.all => true,
+      };
     }).toList();
 
-    if (targetSort != QuestionSortMode.domain) {
-      list = Question.sortList(list, targetSort);
-    } else if (targetDomain == null && !targetUnanswered) {
-      list = List<Question>.of(list);
-    } else {
-      list = Question.sortList(list, QuestionSortMode.domain);
+    if (targetSort == QuestionSortMode.random) {
+      list.sort(
+        (a, b) => (_randomOrderById[a.id] ?? 0).compareTo(
+          _randomOrderById[b.id] ?? 0,
+        ),
+      );
+      return list;
     }
 
-    return list;
+    return Question.sortList(list, targetSort);
   }
 
   void _applyFilters({
     DoctrinalDomain? domain,
     bool updateDomain = false,
-    bool? unansweredOnly,
+    QuestionAnswerFilter? answerFilter,
     QuestionSortMode? sortMode,
+    bool reshuffleIfRandom = false,
     String? jumpToQuestionId,
   }) {
     setState(() {
       if (updateDomain) {
         _selectedDomain = domain;
       }
-      if (unansweredOnly != null) {
-        _unansweredOnly = unansweredOnly;
+      if (answerFilter != null) {
+        _answerFilter = answerFilter;
       }
       if (sortMode != null) {
         _sortMode = sortMode;
+      }
+      if (reshuffleIfRandom && _sortMode == QuestionSortMode.random) {
+        _regenerateRandomOrder();
       }
 
       final previousId =
@@ -109,6 +139,9 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
 
   int get _unansweredTotalCount =>
       _allQuestions.where((q) => !_responses.containsKey(q.id)).length;
+
+  int get _answeredTotalCount =>
+      _allQuestions.where((q) => _responses.containsKey(q.id)).length;
 
   Question? get _currentQuestion =>
       _activeQuestions.isEmpty ? null : _activeQuestions[_currentIndex];
@@ -135,6 +168,7 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
           acceptableAnswerIndices: updatedAcceptable,
         );
       }
+      _dirtyQuestionIds.add(current.id);
     });
   }
 
@@ -155,6 +189,7 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
       _responses[current.id] = existing.copyWith(
         acceptableAnswerIndices: updatedAcceptable,
       );
+      _dirtyQuestionIds.add(current.id);
     });
   }
 
@@ -166,11 +201,95 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
     final level = QuestionImportance.values[sliderValue.round()];
     setState(() {
       _responses[current.id] = existing.copyWith(importance: level);
+      _dirtyQuestionIds.add(current.id);
     });
   }
 
-  void _handlePrevious() {
+  Future<bool> _persistQuestionIfDirty(String questionId) async {
+    if (!_dirtyQuestionIds.contains(questionId)) return true;
+
+    final response = _responses[questionId];
+    final wasPreviouslySaved = _savedQuestionIds.contains(questionId);
+
+    try {
+      if (response != null) {
+        await widget.repository.saveSingleUserResponse(questionId, response);
+        _savedQuestionIds.add(questionId);
+        if (!wasPreviouslySaved && mounted) {
+          _allQuestions = _allQuestions
+              .map(
+                (q) => q.id == questionId
+                    ? q.copyWith(answerCount: q.answerCount + 1)
+                    : q,
+              )
+              .toList();
+          _activeQuestions = _activeQuestions
+              .map(
+                (q) => q.id == questionId
+                    ? q.copyWith(answerCount: q.answerCount + 1)
+                    : q,
+              )
+              .toList();
+        }
+      } else if (wasPreviouslySaved) {
+        await widget.repository.deleteSingleUserResponse(questionId);
+        _savedQuestionIds.remove(questionId);
+        if (mounted) {
+          _allQuestions = _allQuestions
+              .map(
+                (q) => q.id == questionId && q.answerCount > 0
+                    ? q.copyWith(answerCount: q.answerCount - 1)
+                    : q,
+              )
+              .toList();
+          _activeQuestions = _activeQuestions
+              .map(
+                (q) => q.id == questionId && q.answerCount > 0
+                    ? q.copyWith(answerCount: q.answerCount - 1)
+                    : q,
+              )
+              .toList();
+        }
+      }
+      _dirtyQuestionIds.remove(questionId);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _persistAllDirty({bool showErrorOnFailure = false}) async {
+    if (_dirtyQuestionIds.isEmpty) return;
+    final idsToSave = List<String>.of(_dirtyQuestionIds);
+    var hadFailure = false;
+    for (final id in idsToSave) {
+      final ok = await _persistQuestionIfDirty(id);
+      if (!ok) hadFailure = true;
+    }
+    if (hadFailure && showErrorOnFailure && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not sync an answer to the cloud right now.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handlePrevious() async {
     if (_isFirstQuestion || _isSaving) return;
+    final current = _currentQuestion;
+    if (current != null && _dirtyQuestionIds.contains(current.id)) {
+      setState(() => _isSaving = true);
+      await _persistQuestionIfDirty(current.id);
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _currentIndex--;
+      });
+      return;
+    }
     setState(() {
       _currentIndex--;
     });
@@ -181,22 +300,7 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
       _isSaving = true;
     });
 
-    try {
-      await widget.repository.saveUserResponses(
-        _responses,
-        allQuestionIds: [for (final q in _allQuestions) q.id],
-      );
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not sync answers to the cloud right now; showing local results.',
-            ),
-          ),
-        );
-      }
-    }
+    await _persistAllDirty(showErrorOnFailure: true);
 
     if (!mounted) return;
 
@@ -265,14 +369,21 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   }
 
   Future<void> _openTopicBrowser() async {
+    final current = _currentQuestion;
+    if (current != null && _dirtyQuestionIds.contains(current.id)) {
+      await _persistQuestionIfDirty(current.id);
+      if (!mounted) return;
+    }
+
     final result = await showModalBottomSheet<_QuestionBrowserSelection?>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => _QuestionBrowserSheet(
         allQuestions: _allQuestions,
         responses: _responses,
+        randomOrderById: _randomOrderById,
         initialDomain: _selectedDomain,
-        initialUnansweredOnly: _unansweredOnly,
+        initialAnswerFilter: _answerFilter,
         initialSortMode: _sortMode,
         currentQuestionId: _currentQuestion?.id,
       ),
@@ -282,7 +393,7 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
     _applyFilters(
       domain: result.domain,
       updateDomain: true,
-      unansweredOnly: result.unansweredOnly,
+      answerFilter: result.answerFilter,
       sortMode: result.sortMode,
       jumpToQuestionId: result.selectedQuestionId,
     );
@@ -291,9 +402,23 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   Future<void> _handleSkip() async {
     final current = _currentQuestion;
     if (current == null || _isSaving) return;
+
+    final hadSaved = _savedQuestionIds.contains(current.id);
     setState(() {
       _responses.remove(current.id);
+      if (hadSaved) {
+        _dirtyQuestionIds.add(current.id);
+      } else {
+        _dirtyQuestionIds.remove(current.id);
+      }
+      _isSaving = hadSaved;
     });
+
+    if (hadSaved) {
+      await _persistQuestionIfDirty(current.id);
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+    }
 
     if (_isLastQuestion) {
       await _finishAssessment();
@@ -306,16 +431,41 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
   }
 
   Future<void> _handleNext() async {
-    if (_currentResponse == null || _isSaving) return;
+    final current = _currentQuestion;
+    if (current == null || _currentResponse == null || _isSaving) return;
 
     if (_isLastQuestion) {
       await _finishAssessment();
       return;
     }
 
+    setState(() => _isSaving = true);
+    final saved = await _persistQuestionIfDirty(current.id);
+    if (!mounted) return;
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not sync that answer right now; will retry.'),
+        ),
+      );
+    }
     setState(() {
+      _isSaving = false;
       _currentIndex++;
     });
+  }
+
+  Future<void> _handleBackNavigation() async {
+    if (_isSaving) return;
+    if (_dirtyQuestionIds.isNotEmpty) {
+      setState(() => _isSaving = true);
+      await _persistAllDirty();
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+    }
+    if (mounted) {
+      Navigator.pop(context);
+    }
   }
 
   String _flagSummaryLabel(Question q) {
@@ -338,8 +488,14 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
     final current = _currentQuestion;
     final response = _currentResponse;
 
-    return Scaffold(
-      appBar: AppBar(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _handleBackNavigation();
+      },
+      child: Scaffold(
+        appBar: AppBar(
         title: Text(
           totalQuestions == 0
               ? 'No Matching Questions'
@@ -362,37 +518,74 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 LinearProgressIndicator(value: progress),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
+                Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      FilterChip(
-                        selected: _unansweredOnly,
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        selected:
+                            _answerFilter == QuestionAnswerFilter.unanswered,
                         onSelected: _isSaving
                             ? null
-                            : (selected) {
-                                _applyFilters(unansweredOnly: selected);
+                            : (_) async {
+                                await _persistAllDirty();
+                                if (!mounted) return;
+                                _applyFilters(
+                                  answerFilter: QuestionAnswerFilter.unanswered,
+                                );
                               },
-                        label: Text(
-                          'Unanswered Only ($_unansweredTotalCount)',
-                        ),
+                        label: Text('Unanswered ($_unansweredTotalCount)'),
                       ),
-                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        selected:
+                            _answerFilter == QuestionAnswerFilter.answered,
+                        onSelected: _isSaving
+                            ? null
+                            : (_) async {
+                                await _persistAllDirty();
+                                if (!mounted) return;
+                                _applyFilters(
+                                  answerFilter: QuestionAnswerFilter.answered,
+                                );
+                              },
+                        label: Text('Review Answered ($_answeredTotalCount)'),
+                      ),
+                      ChoiceChip(
+                        visualDensity: VisualDensity.compact,
+                        selected: _answerFilter == QuestionAnswerFilter.all,
+                        onSelected: _isSaving
+                            ? null
+                            : (_) async {
+                                await _persistAllDirty();
+                                if (!mounted) return;
+                                _applyFilters(
+                                  answerFilter: QuestionAnswerFilter.all,
+                                );
+                              },
+                        label: const Text('All'),
+                      ),
                       ActionChip(
-                        avatar: const Icon(Icons.topic_outlined, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        avatar: const Icon(Icons.topic_outlined, size: 16),
                         label: Text(
                           _selectedDomain == null
-                              ? 'Pick Topic / Domain'
+                              ? 'Focus on Topic'
                               : _selectedDomain!.displayName,
                         ),
                         onPressed: _isSaving ? null : _openTopicBrowser,
                       ),
-                      const SizedBox(width: 8),
                       PopupMenuButton<QuestionSortMode>(
                         enabled: !_isSaving,
                         initialValue: _sortMode,
-                        onSelected: (mode) => _applyFilters(sortMode: mode),
+                        onSelected: (mode) => _applyFilters(
+                          sortMode: mode,
+                          reshuffleIfRandom: mode == QuestionSortMode.random,
+                        ),
                         itemBuilder: (context) => [
                           for (final mode in QuestionSortMode.values)
                             PopupMenuItem<QuestionSortMode>(
@@ -402,7 +595,9 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                                   Icon(
                                     mode == _sortMode
                                         ? Icons.check
-                                        : Icons.sort,
+                                        : (mode == QuestionSortMode.random
+                                              ? Icons.shuffle
+                                              : Icons.sort),
                                     size: 18,
                                   ),
                                   const SizedBox(width: 8),
@@ -412,7 +607,13 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                             ),
                         ],
                         child: Chip(
-                          avatar: const Icon(Icons.sort, size: 18),
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(
+                            _sortMode == QuestionSortMode.random
+                                ? Icons.shuffle
+                                : Icons.sort,
+                            size: 16,
+                          ),
                           label: Text('Sort: ${_sortMode.shortLabel}'),
                         ),
                       ),
@@ -432,22 +633,30 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.check_circle_outline,
+                                  _answerFilter == QuestionAnswerFilter.answered
+                                      ? Icons.quiz_outlined
+                                      : Icons.check_circle_outline,
                                   size: 48,
                                   color: theme.colorScheme.primary,
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'All caught up!',
+                                  _answerFilter == QuestionAnswerFilter.answered
+                                      ? 'No answered questions yet'
+                                      : 'All caught up!',
                                   style: theme.textTheme.titleLarge?.copyWith(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  _selectedDomain != null
-                                      ? 'You\'ve answered every question in ${_selectedDomain!.displayName}.'
-                                      : 'You\'ve answered every available question!',
+                                  _answerFilter == QuestionAnswerFilter.answered
+                                      ? (_selectedDomain != null
+                                            ? 'You haven\'t answered any questions in ${_selectedDomain!.displayName} yet.'
+                                            : 'Answer a few questions first to review or update them here.')
+                                      : (_selectedDomain != null
+                                            ? 'You\'ve answered every question in ${_selectedDomain!.displayName}.'
+                                            : 'You\'ve answered every available question!'),
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: theme.colorScheme.onSurfaceVariant,
@@ -459,20 +668,36 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                                   runSpacing: 10,
                                   alignment: WrapAlignment.center,
                                   children: [
-                                    OutlinedButton(
-                                      onPressed: () => _applyFilters(
-                                        domain: null,
-                                        updateDomain: true,
-                                        unansweredOnly: false,
+                                    if (_answerFilter ==
+                                        QuestionAnswerFilter.answered)
+                                      ElevatedButton(
+                                        onPressed: () => _applyFilters(
+                                          answerFilter:
+                                              QuestionAnswerFilter.unanswered,
+                                        ),
+                                        child: const Text(
+                                          'Answer Unanswered Questions',
+                                        ),
+                                      )
+                                    else ...[
+                                      OutlinedButton(
+                                        onPressed: () => _applyFilters(
+                                          domain: null,
+                                          updateDomain: true,
+                                          answerFilter:
+                                              QuestionAnswerFilter.answered,
+                                        ),
+                                        child: const Text(
+                                          'Review Answered Questions',
+                                        ),
                                       ),
-                                      child: const Text('Show All Questions'),
-                                    ),
-                                    ElevatedButton(
-                                      onPressed: _isSaving
-                                          ? null
-                                          : _finishAssessment,
-                                      child: const Text('See Results'),
-                                    ),
+                                      ElevatedButton(
+                                        onPressed: _isSaving
+                                            ? null
+                                            : _finishAssessment,
+                                        child: const Text('See Results'),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ],
@@ -598,6 +823,9 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                                 ),
                               ),
                               child: InkWell(
+                                key: ValueKey<String>(
+                                  'own_option_$optionIndex',
+                                ),
                                 onTap: () => _selectMyAnswer(optionIndex),
                                 child: Padding(
                                   padding: const EdgeInsets.all(16),
@@ -821,15 +1049,16 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
                               : Text(_isLastQuestion ? 'See Results' : 'Next'),
                         ),
                       ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
                 ],
               ],
             ),
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -837,13 +1066,13 @@ class _QuestionEngineScreenState extends State<QuestionEngineScreen> {
 class _QuestionBrowserSelection {
   const _QuestionBrowserSelection({
     required this.domain,
-    required this.unansweredOnly,
+    required this.answerFilter,
     required this.sortMode,
     this.selectedQuestionId,
   });
 
   final DoctrinalDomain? domain;
-  final bool unansweredOnly;
+  final QuestionAnswerFilter answerFilter;
   final QuestionSortMode sortMode;
   final String? selectedQuestionId;
 }
@@ -852,16 +1081,18 @@ class _QuestionBrowserSheet extends StatefulWidget {
   const _QuestionBrowserSheet({
     required this.allQuestions,
     required this.responses,
+    required this.randomOrderById,
     required this.initialDomain,
-    required this.initialUnansweredOnly,
+    required this.initialAnswerFilter,
     required this.initialSortMode,
     required this.currentQuestionId,
   });
 
   final List<Question> allQuestions;
   final Map<String, QuestionResponse> responses;
+  final Map<String, int> randomOrderById;
   final DoctrinalDomain? initialDomain;
-  final bool initialUnansweredOnly;
+  final QuestionAnswerFilter initialAnswerFilter;
   final QuestionSortMode initialSortMode;
   final String? currentQuestionId;
 
@@ -871,23 +1102,35 @@ class _QuestionBrowserSheet extends StatefulWidget {
 
 class _QuestionBrowserSheetState extends State<_QuestionBrowserSheet> {
   late DoctrinalDomain? _domain;
-  late bool _unansweredOnly;
+  late QuestionAnswerFilter _answerFilter;
   late QuestionSortMode _sortMode;
 
   @override
   void initState() {
     super.initState();
     _domain = widget.initialDomain;
-    _unansweredOnly = widget.initialUnansweredOnly;
+    _answerFilter = widget.initialAnswerFilter;
     _sortMode = widget.initialSortMode;
   }
 
   List<Question> get _filteredQuestions {
     final filtered = widget.allQuestions.where((q) {
       if (_domain != null && q.domain != _domain) return false;
-      if (_unansweredOnly && widget.responses.containsKey(q.id)) return false;
-      return true;
+      final isAnswered = widget.responses.containsKey(q.id);
+      return switch (_answerFilter) {
+        QuestionAnswerFilter.unanswered => !isAnswered,
+        QuestionAnswerFilter.answered => isAnswered,
+        QuestionAnswerFilter.all => true,
+      };
     }).toList();
+    if (_sortMode == QuestionSortMode.random) {
+      filtered.sort(
+        (a, b) => (widget.randomOrderById[a.id] ?? 0).compareTo(
+          widget.randomOrderById[b.id] ?? 0,
+        ),
+      );
+      return filtered;
+    }
     return Question.sortList(filtered, _sortMode);
   }
 
@@ -911,19 +1154,22 @@ class _QuestionBrowserSheetState extends State<_QuestionBrowserSheet> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Pick a Topic & Filter',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        'Focus on a Topic & Filter',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     TextButton(
                       onPressed: () {
                         Navigator.pop(
                           context,
                           _QuestionBrowserSelection(
                             domain: _domain,
-                            unansweredOnly: _unansweredOnly,
+                            answerFilter: _answerFilter,
                             sortMode: _sortMode,
                           ),
                         );
@@ -934,15 +1180,25 @@ class _QuestionBrowserSheetState extends State<_QuestionBrowserSheet> {
                 ),
                 const SizedBox(height: 8),
                 Wrap(
-                  spacing: 8,
+                  spacing: 6,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    FilterChip(
-                      selected: _unansweredOnly,
-                      onSelected: (v) => setState(() => _unansweredOnly = v),
-                      label: const Text('Unanswered Only'),
-                    ),
+                    for (final filter in QuestionAnswerFilter.values)
+                      ChoiceChip(
+                        selected: _answerFilter == filter,
+                        onSelected: (_) =>
+                            setState(() => _answerFilter = filter),
+                        label: Text(filter.label),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     for (final mode in QuestionSortMode.values)
                       ChoiceChip(
                         selected: _sortMode == mode,
@@ -1038,7 +1294,7 @@ class _QuestionBrowserSheetState extends State<_QuestionBrowserSheet> {
                                     context,
                                     _QuestionBrowserSelection(
                                       domain: _domain,
-                                      unansweredOnly: _unansweredOnly,
+                                      answerFilter: _answerFilter,
                                       sortMode: _sortMode,
                                       selectedQuestionId: q.id,
                                     ),
