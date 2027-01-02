@@ -3,28 +3,36 @@ enum QuestionFeedbackCategory {
     dbValue: 'inappropriate',
     label: 'Inappropriate',
     description: 'Flag as offensive, spam, or inappropriate for the platform.',
+    isFlag: true,
   ),
   leadingWording(
     dbValue: 'leading_wording',
-    label: 'Leading / Away from the Faith',
+    label: 'Misleading / Leading Wording',
     description:
-        'Feels leading or steers away from Christian faith (wording needs work).',
+        'Flag as misleading, biased, or steering away from historic Christian faith.',
+    isFlag: true,
   ),
   generalWording(
     dbValue: 'general_wording',
     label: 'General / Wording Feedback',
     description: 'Suggest clearer, fairer, or more balanced wording.',
+    isFlag: false,
   );
 
   const QuestionFeedbackCategory({
     required this.dbValue,
     required this.label,
     required this.description,
+    required this.isFlag,
   });
 
   final String dbValue;
   final String label;
   final String description;
+
+  /// True for formal moderation flags (Inappropriate or Misleading), false for
+  /// general wording suggestions.
+  final bool isFlag;
 
   static QuestionFeedbackCategory fromDb(String? value) {
     for (final category in QuestionFeedbackCategory.values) {

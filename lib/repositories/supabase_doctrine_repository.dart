@@ -327,7 +327,9 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
     final rows = await _client
         .from('questions')
         .select(
-          'id, topic, prompt, doctrinal_domain, is_core, sort_order, submitted_by_username, '
+          'id, topic, prompt, doctrinal_domain, is_core, sort_order, '
+          'submitted_by_username, answer_count, feedback_count, '
+          'open_inappropriate_flags, open_misleading_flags, '
           'question_options(option_index, option_text, tradition_weights)',
         )
         .order('is_core', ascending: false)
@@ -368,6 +370,12 @@ class SupabaseDoctrineRepository implements DoctrineRepository {
         domain: DoctrinalDomain.fromDb(row['doctrinal_domain'] as String?),
         options: options,
         submittedBy: row['submitted_by_username'] as String?,
+        answerCount: (row['answer_count'] as num?)?.toInt() ?? 0,
+        feedbackCount: (row['feedback_count'] as num?)?.toInt() ?? 0,
+        openInappropriateFlags:
+            (row['open_inappropriate_flags'] as num?)?.toInt() ?? 0,
+        openMisleadingFlags:
+            (row['open_misleading_flags'] as num?)?.toInt() ?? 0,
       );
     }).toList();
   }

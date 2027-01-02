@@ -500,7 +500,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Question Feedback & Flagging'), findsOneWidget);
-      await tester.tap(find.text('Leading / Away from the Faith'));
+      await tester.tap(find.text('Misleading / Leading Wording'));
       await tester.pumpAndSettle();
 
       await tester.enterText(
@@ -529,7 +529,7 @@ void main() {
       await tester.tap(adminFeedbackBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Leading / Away from the Faith'), findsOneWidget);
+      expect(find.text('Misleading / Leading Wording'), findsOneWidget);
       expect(
         find.text('Please clarify historic tradition vs. Scripture.'),
         findsOneWidget,
@@ -999,6 +999,100 @@ void main() {
         (await repo.fetchCurrentProfile()).themePreference,
         AppThemePreference.system,
       );
+    },
+  );
+
+  testWidgets(
+    'supports filtering by Unanswered Only, picking a topic/domain, flagging as Inappropriate, and sorting questions in Admin Dashboard',
+    (WidgetTester tester) async {
+      final repo = InMemoryDoctrineRepository(initialRole: UserRole.admin);
+      await tester.pumpWidget(DoctrineDiscoveredApp(repository: repo));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email'),
+        'richpoore@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Password'),
+        'grace alone',
+      );
+      await tester.tap(find.text('Log In'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Start Question Engine'));
+      await tester.pumpAndSettle();
+
+      // 1. Answer Question 1 (Divine Sovereignty & Providence), then enable Unanswered Only.
+      final q1Opt = find.text(sampleQuestions.first.options.first.text);
+      await tester.ensureVisible(q1Opt);
+      await tester.pumpAndSettle();
+      await tester.tap(q1Opt);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.textContaining('Unanswered Only'));
+      await tester.pumpAndSettle();
+
+      // Deck shrinks from 21 to 20 and advances away from the answered question.
+      expect(
+        find.text('Question 1 of ${sampleQuestions.length - 1}'),
+        findsOneWidget,
+      );
+      expect(find.text('Divine Sovereignty & Providence'), findsNothing);
+
+      // 2. Open Pick Topic / Domain, filter to Eschatology, and jump directly to Resurrection & Eternal Destiny.
+      await tester.tap(find.text('Pick Topic / Domain'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pick a Topic & Filter'), findsOneWidget);
+      final eschatologyChip = find.text('Eschatology');
+      await tester.ensureVisible(eschatologyChip);
+      await tester.pumpAndSettle();
+      await tester.tap(eschatologyChip);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Resurrection & Eternal Destiny'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resurrection & Eternal Destiny'), findsOneWidget);
+
+      // 3. Flag this question as Inappropriate and verify the Flagged chip appears immediately.
+      final flagBtn = find.text('Feedback / Flag');
+      await tester.ensureVisible(flagBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(flagBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Inappropriate'));
+      await tester.pumpAndSettle();
+
+      final submitBtn = find.text('Submit Feedback');
+      await tester.ensureVisible(submitBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(submitBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Flagged: Inappropriate'), findsOneWidget);
+
+      // 4. Go back to Welcome -> Admin Dashboard -> Questions tab and filter/sort Flagged.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      final adminBtn = find.text('Admin Dashboard (1 open)');
+      await tester.ensureVisible(adminBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(adminBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Questions'));
+      await tester.pumpAndSettle();
+
+      // Filter to Flagged (1) and confirm Resurrection & Eternal Destiny appears with Inappropriate (1).
+      await tester.tap(find.text('Flagged (1)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Resurrection & Eternal Destiny'), findsOneWidget);
+      expect(find.text('Inappropriate (1)'), findsOneWidget);
     },
   );
 }

@@ -317,5 +317,57 @@ void main() {
         }
       }
     });
+
+    test('sorts questions by domain, answer count, feedback count, and flags', () {
+      const opts = [AnswerOption(text: 'A'), AnswerOption(text: 'B')];
+      const qFlagged = Question(
+        id: 'q_flagged',
+        topic: 'Flagged Q',
+        prompt: 'Prompt',
+        domain: DoctrinalDomain.eschatology,
+        options: opts,
+        answerCount: 2,
+        feedbackCount: 3,
+        openInappropriateFlags: 1,
+        openMisleadingFlags: 1,
+      );
+      const qPopular = Question(
+        id: 'q_popular',
+        topic: 'Popular Q',
+        prompt: 'Prompt',
+        domain: DoctrinalDomain.christology,
+        options: opts,
+        answerCount: 50,
+        feedbackCount: 1,
+      );
+      const qFeedback = Question(
+        id: 'q_feedback',
+        topic: 'Feedback Q',
+        prompt: 'Prompt',
+        domain: DoctrinalDomain.theologyProper,
+        options: opts,
+        answerCount: 10,
+        feedbackCount: 8,
+      );
+
+      final list = [qFlagged, qPopular, qFeedback];
+
+      expect(
+        Question.sortList(list, QuestionSortMode.domain).map((q) => q.id),
+        ['q_feedback', 'q_popular', 'q_flagged'],
+      );
+      expect(
+        Question.sortList(list, QuestionSortMode.mostAnswered).map((q) => q.id),
+        ['q_popular', 'q_feedback', 'q_flagged'],
+      );
+      expect(
+        Question.sortList(list, QuestionSortMode.mostFeedback).map((q) => q.id),
+        ['q_feedback', 'q_flagged', 'q_popular'],
+      );
+      expect(
+        Question.sortList(list, QuestionSortMode.flaggedFirst).map((q) => q.id),
+        ['q_flagged', 'q_feedback', 'q_popular'],
+      );
+    });
   });
 }

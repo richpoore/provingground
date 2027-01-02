@@ -215,8 +215,33 @@ class InMemoryDoctrineRepository implements DoctrineRepository {
   }
 
   @override
-  Future<List<Question>> fetchQuestions() async =>
-      List<Question>.unmodifiable(_questions);
+  Future<List<Question>> fetchQuestions() async {
+    return _questions.map((q) {
+      final answeredByUser = _responses.containsKey(q.id) ? 1 : 0;
+      final qFeedback = _feedback.where((f) => f.questionId == q.id).toList();
+      final openInappropriate = qFeedback
+          .where(
+            (f) =>
+                f.status == QuestionFeedbackStatus.open &&
+                f.category == QuestionFeedbackCategory.inappropriate,
+          )
+          .length;
+      final openMisleading = qFeedback
+          .where(
+            (f) =>
+                f.status == QuestionFeedbackStatus.open &&
+                f.category == QuestionFeedbackCategory.leadingWording,
+          )
+          .length;
+
+      return q.copyWith(
+        answerCount: q.answerCount + answeredByUser,
+        feedbackCount: q.feedbackCount + qFeedback.length,
+        openInappropriateFlags: q.openInappropriateFlags + openInappropriate,
+        openMisleadingFlags: q.openMisleadingFlags + openMisleading,
+      );
+    }).toList(growable: false);
+  }
 
   @override
   Future<Question> submitQuestion({

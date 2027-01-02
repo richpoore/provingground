@@ -162,6 +162,21 @@ class AnswerOption {
   final Map<TheologicalTradition, int> weights;
 }
 
+enum QuestionSortMode {
+  domain(label: 'Doctrinal Domain', shortLabel: 'Domain'),
+  mostAnswered(label: 'Most Answered', shortLabel: 'Answered'),
+  mostFeedback(label: 'Most Feedback', shortLabel: 'Feedback'),
+  flaggedFirst(label: 'Flagged First', shortLabel: 'Flagged');
+
+  const QuestionSortMode({
+    required this.label,
+    required this.shortLabel,
+  });
+
+  final String label;
+  final String shortLabel;
+}
+
 class Question {
   const Question({
     required this.id,
@@ -170,6 +185,10 @@ class Question {
     required this.options,
     this.domain = DoctrinalDomain.ecclesiology,
     this.submittedBy,
+    this.answerCount = 0,
+    this.feedbackCount = 0,
+    this.openInappropriateFlags = 0,
+    this.openMisleadingFlags = 0,
   });
 
   final String id;
@@ -182,5 +201,79 @@ class Question {
   /// curated core questions.
   final String? submittedBy;
 
+  /// Total number of users who have answered this question.
+  final int answerCount;
+
+  /// Total number of feedback/flag items submitted on this question.
+  final int feedbackCount;
+
+  /// Open flags categorizing this question as inappropriate.
+  final int openInappropriateFlags;
+
+  /// Open flags categorizing this question as misleading / leading wording.
+  final int openMisleadingFlags;
+
   bool get isCommunitySubmitted => submittedBy != null;
+  int get openFlagCount => openInappropriateFlags + openMisleadingFlags;
+  bool get isFlagged => openFlagCount > 0;
+
+  Question copyWith({
+    String? topic,
+    String? prompt,
+    List<AnswerOption>? options,
+    DoctrinalDomain? domain,
+    int? answerCount,
+    int? feedbackCount,
+    int? openInappropriateFlags,
+    int? openMisleadingFlags,
+  }) {
+    return Question(
+      id: id,
+      topic: topic ?? this.topic,
+      prompt: prompt ?? this.prompt,
+      options: options ?? this.options,
+      domain: domain ?? this.domain,
+      submittedBy: submittedBy,
+      answerCount: answerCount ?? this.answerCount,
+      feedbackCount: feedbackCount ?? this.feedbackCount,
+      openInappropriateFlags:
+          openInappropriateFlags ?? this.openInappropriateFlags,
+      openMisleadingFlags: openMisleadingFlags ?? this.openMisleadingFlags,
+    );
+  }
+
+  /// Returns a sorted copy of [questions] according to [mode] with stable,
+  /// predictable tie-breakers.
+  static List<Question> sortList(
+    List<Question> questions,
+    QuestionSortMode mode,
+  ) {
+    final originalIndex = <String, int>{
+      for (var i = 0; i < questions.length; i++) questions[i].id: i,
+    };
+    final sorted = List<Question>.of(questions);
+
+    sorted.sort((a, b) {
+      int compare = switch (mode) {
+        QuestionSortMode.domain => a.domain.index.compareTo(b.domain.index),
+        QuestionSortMode.mostAnswered => b.answerCount.compareTo(a.answerCount),
+        QuestionSortMode.mostFeedback => b.feedbackCount.compareTo(
+          a.feedbackCount,
+        ),
+        QuestionSortMode.flaggedFirst => () {
+          final flagCmp = b.openFlagCount.compareTo(a.openFlagCount);
+          if (flagCmp != 0) return flagCmp;
+          return b.feedbackCount.compareTo(a.feedbackCount);
+        }(),
+      };
+      if (compare != 0) return compare;
+
+      // Secondary tie-breaker: doctrinal domain order, then original order.
+      compare = a.domain.index.compareTo(b.domain.index);
+      if (compare != 0) return compare;
+      return (originalIndex[a.id] ?? 0).compareTo(originalIndex[b.id] ?? 0);
+    });
+
+    return sorted;
+  }
 }
